@@ -1,0 +1,53 @@
+# Member 3 — Test & Application Behaviour expert.
+# Selected 15 Oct 2026: Node.js, tests run on GitHub Actions, Jest/Mocha/Vitest in package.json.
+# "flaky" = issues/PRs with "flaky" in the title on that date (rough evidence only).
+# Licences are best-known values; scripts/rerun_check.py confirms them from GitHub.
+# Final list depends on the re-run check (PLAN P1.3).
+member: test
+repos:
+  # --- Mocha (9)
+  - {full_name: Automattic/mongoose,          licence: MIT,        framework: mocha,  flaky: 14,  note: "MongoDB integration tests"}
+  - {full_name: socketio/socket.io,           licence: MIT,        framework: mocha,  flaky: 2,   note: "real-time sockets; per-package workflows"}
+  - {full_name: sequelize/sequelize,          licence: MIT,        framework: mocha,  flaky: 12,  note: "multi-database"}
+  - {full_name: knex/knex,                    licence: MIT,        framework: mocha,  flaky: 4,   note: "separate DB integration workflow"}
+  # Tests run through a local composite action (./.github/actions/run-tests), which
+  # auto-detection cannot see, so the workflow is listed explicitly (re-run check, 2026-10-22).
+  - {full_name: redis/node-redis,             licence: MIT,        framework: mocha,  flaky: 4,   note: "Redis network timing", workflows: [".github/workflows/tests.yml"]}
+  - {full_name: typeorm/typeorm,              licence: MIT,        framework: mocha,  flaky: 3,   note: "multi-database ORM"}
+  - {full_name: puppeteer/puppeteer,          licence: Apache-2.0, framework: mocha,  flaky: 112, note: "browser automation"}
+  - {full_name: eslint/eslint,                licence: MIT,        framework: mocha,  flaky: 3,   note: "large, stable (control)"}
+  - {full_name: brianc/node-postgres,         licence: MIT,        framework: mocha,  flaky: 0,   note: "Postgres client; mocha, not vitest (log survey, 2026-10-27)"}
+  # --- Jest (6)
+  - {full_name: jestjs/jest,                  licence: MIT,        framework: jest,   flaky: 10,  note: "the runner's own suite"}
+  - {full_name: babel/babel,                  licence: MIT,        framework: jest,   flaky: 6,   note: "very large suite"}
+  - {full_name: pnpm/pnpm,                    licence: MIT,        framework: jest,   flaky: 12,  note: "filesystem + registry network"}
+  - {full_name: webpack/webpack,              licence: MIT,        framework: jest,   flaky: 0,   note: "large, filesystem-heavy"}
+  - {full_name: prettier/prettier,            licence: MIT,        framework: jest,   flaky: 3,   note: "stable (control)"}
+  - {full_name: winstonjs/winston,            licence: MIT,        framework: jest,   flaky: 3,   note: "small library"}
+  # --- Vitest (10)
+  - {full_name: TryGhost/Ghost,               licence: MIT,        framework: vitest, flaky: 114, note: "full app, database-backed"}
+  - {full_name: vitejs/vite,                  licence: MIT,        framework: vitest, flaky: 41,  note: "dev server + browser tests"}
+  - {full_name: vitest-dev/vitest,            licence: MIT,        framework: vitest, flaky: 30,  note: "many async tests"}
+  - {full_name: taskforcesh/bullmq,           licence: MIT,        framework: vitest, flaky: 18,  note: "Redis queues, timing-heavy"}
+  - {full_name: nuxt/nuxt,                    licence: MIT,        framework: vitest, flaky: 9,   note: "build + server tests"}
+  - {full_name: TanStack/query,               licence: MIT,        framework: vitest, flaky: 9,   note: "timers and caching"}
+  - {full_name: mikro-orm/mikro-orm,          licence: MIT,        framework: vitest, flaky: 4,   note: "multi-database ORM"}
+  - {full_name: sveltejs/svelte,              licence: MIT,        framework: vitest, flaky: 5,   note: "compiler, mostly deterministic"}
+  - {full_name: vuejs/core,                   licence: MIT,        framework: vitest, flaky: 2,   note: "stable (control)"}
+  - {full_name: typescript-eslint/typescript-eslint, licence: MIT, framework: vitest, flaky: 3,   note: "stable (control)"}
+
+  # --- Reserves (enable if a selected repo fails the re-run check)
+  - {full_name: expressjs/express,            licence: MIT,        framework: mocha,  flaky: 0,  enabled: false}
+  - {full_name: redis/ioredis,                licence: MIT,        framework: mocha,  flaky: 2,  enabled: false}
+  - {full_name: jsdom/jsdom,                  licence: MIT,        framework: mocha,  flaky: 4,  enabled: false}
+  - {full_name: websockets/ws,                licence: MIT,        framework: mocha,  flaky: 0,  enabled: false}
+  - {full_name: axios/axios,                  licence: MIT,        framework: vitest, flaky: 1,  enabled: false}
+  - {full_name: facebook/docusaurus,          licence: MIT,        framework: vitest, flaky: 6,  enabled: false}
+
+  # --- Licence-risky: research only, never in a commercial knowledge base
+  - {full_name: n8n-io/n8n,                   licence: Sustainable-Use, framework: vitest, flaky: 98, enabled: false, commercial_kb: false}
+  - {full_name: strapi/strapi,                licence: MIT-and-EE,      framework: mixed,  flaky: 20, enabled: false, commercial_kb: false}
+  - {full_name: immich-app/immich,            licence: AGPL-3.0,        framework: vitest, flaky: 11, enabled: false, commercial_kb: false}
+
+# Excluded: nestjs/nest, storybookjs/storybook, apollographql/apollo-client and apollo-server
+# (tests run on CircleCI); webpack/webpack-dev-server, koajs/koa (node:test); nodejs/node (own runner).

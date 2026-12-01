@@ -1,0 +1,23 @@
+{
+  "framework": "other",
+  "parsed_framework": "node-test",
+  "repo": "puppeteer/puppeteer",
+  "job_id": 121025524778,
+  "conclusion": "success",
+  "parsed_ok": true,
+  "confidence": 1.0,
+  "granularity": "test",
+  "summaries_found": 1,
+  "summary": {
+    "passed": 30,
+    "failed": 0,
+    "skipped": 0,
+    "todo": 0,
+    "total": 30
+  },
+  "failed_test_names": [],
+  "failed_files": [],
+  "first_error_type": null,
+  "first_project_path": null,
+  "note": "node:test spec output (`ℹ tests 30`), passing. Filed under other/ because it was collected before the node-test parser existed; parsed as node-test."
+}
