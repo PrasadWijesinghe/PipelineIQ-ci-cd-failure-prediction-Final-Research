@@ -361,7 +361,13 @@ def extract_pre_execution_features(
         base_doc = _safe_json_dict(snap.base_content) if snap else None
         head_doc = _safe_json_dict(snap.head_content) if snap else None
 
-        if snap is not None and (base_doc is not None or head_doc is not None):
+        file_status = getattr(changed_manifest, "status", None)
+        full_json_available = snap is not None and (
+            (base_doc is not None and head_doc is not None)
+            or (file_status == "added" and head_doc is not None)
+            or (file_status == "removed" and base_doc is not None)
+        )
+        if full_json_available:
             counts, pkgs = _diff_manifest_dicts(base_doc or {}, head_doc or {})
         elif changed_manifest.patch:
             counts, pkgs = _diff_manifest_patch_fallback(changed_manifest.patch)
