@@ -11,6 +11,7 @@ from typing import Any
 from shared.contracts import CommitContext, RiskOutput
 
 from .config import EXPERT, MODEL_VERSION, model_bundle_path
+from .features.pre_execution import extract_pre_execution_features
 from .model.artifacts import ModelBundle, load_bundle
 from .model.predict import predict_single
 
@@ -49,8 +50,8 @@ def active_model_version() -> str:
 
 
 def _extract_features(context: CommitContext, feature_names: tuple[str, ...]) -> dict[str, Any]:
-    """Pull any matching pre-execution feature values from CommitContext."""
-    raw = context.model_dump()
+    """Compute pre-execution features from CommitContext for inference."""
+    raw = extract_pre_execution_features(context)
     return {name: raw[name] for name in feature_names if name in raw and raw[name] is not None}
 
 
