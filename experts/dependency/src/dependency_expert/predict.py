@@ -1,12 +1,18 @@
-"""Stub prediction: a stable low probability from a hash of head_sha. Replace with the model."""
+"""Prediction entrypoint: uses a D5 ModelBundle when configured, else falls back to stub."""
+
+from __future__ import annotations
 
 import hashlib
 import logging
 import time
+from functools import lru_cache
+from typing import Any
 
 from shared.contracts import CommitContext, RiskOutput
 
-from .config import EXPERT, MODEL_VERSION
+from .config import EXPERT, MODEL_VERSION, model_bundle_path
+from .model.artifacts import ModelBundle, load_bundle
+from .model.predict import predict_single
 
 logger = logging.getLogger(__name__)
 
@@ -22,24 +28,71 @@ def stub_probability(head_sha: str) -> float:
     return round(0.01 + 0.19 * fraction, 4)
 
 
+@lru_cache(maxsize=4)
+def _load_cached_bundle(path: str) -> ModelBundle:
+    """Load and cache a serialized D5 ModelBundle from disk."""
+    return load_bundle(path)
+
+
+def get_active_bundle() -> ModelBundle | None:
+    """Return the configured ModelBundle, or None when running in stub mode."""
+    path = model_bundle_path()
+    if path is None:
+        return None
+    return _load_cached_bundle(path)
+
+
+def active_model_version() -> str:
+    """Return the loaded bundle version, or the stub MODEL_VERSION."""
+    bundle = get_active_bundle()
+    return bundle.model_version if bundle is not None else MODEL_VERSION
+
+
+def _extract_features(context: CommitContext, feature_names: tuple[str, ...]) -> dict[str, Any]:
+    """Pull any matching pre-execution feature values from CommitContext."""
+    raw = context.model_dump()
+    return {name: raw[name] for name in feature_names if name in raw and raw[name] is not None}
+
+
 def predict(context: CommitContext, deadline_ms: int | None = None) -> list[RiskOutput]:
-    """Return the stub RiskOutput list for a commit (one commit-scoped item)."""
+    """Return the RiskOutput list for a commit using the D5 bundle or stub fallback."""
     started = time.perf_counter()
-    probability = stub_probability(context.head_sha)
-    logger.info(
-        "stub prediction",
-        extra={"context_id": str(context.context_id), "deadline_ms": deadline_ms},
-    )
+    bundle = get_active_bundle()
+
+    if bundle is None:
+        probability = stub_probability(context.head_sha)
+        threshold = THRESHOLD
+        model_version = MODEL_VERSION
+        logger.info(
+            "stub prediction",
+            extra={"context_id": str(context.context_id), "deadline_ms": deadline_ms},
+        )
+    else:
+        features = _extract_features(context, bundle.feature_names)
+        result = predict_single(bundle, features)
+        probability = float(result["probability"])
+        threshold = float(result["threshold"])
+        model_version = bundle.model_version
+        logger.info(
+            "model prediction",
+            extra={
+                "context_id": str(context.context_id),
+                "deadline_ms": deadline_ms,
+                "model_version": model_version,
+                "missing_features": len(result["missing_features"]),
+            },
+        )
+
     return [
         RiskOutput(
             context_id=context.context_id,
             expert=EXPERT,
-            model_version=MODEL_VERSION,
+            model_version=model_version,
             scope="commit",
             status="ok",
             probability=probability,
-            threshold=THRESHOLD,
-            alert=probability >= THRESHOLD,
+            threshold=threshold,
+            alert=probability >= threshold,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
     ]

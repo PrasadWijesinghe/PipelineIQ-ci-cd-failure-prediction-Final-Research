@@ -8,8 +8,8 @@ from pydantic import BaseModel
 
 from shared.contracts import CommitContext, ReviewDecision, RiskOutput
 
-from .config import EXPERT, MODEL_VERSION
-from .predict import predict
+from .config import EXPERT
+from .predict import active_model_version, predict
 
 logger = logging.getLogger(__name__)
 
@@ -58,4 +58,4 @@ def post_review(decision: ReviewDecision) -> Response:
 @app.get("/health")
 def get_health() -> Health:
     """Liveness plus model version and knowledge-base size (kb_cases is 0 until a KB exists)."""
-    return Health(status="ok", model_version=MODEL_VERSION, kb_cases=0)
+    return Health(status="ok", model_version=active_model_version(), kb_cases=0)
