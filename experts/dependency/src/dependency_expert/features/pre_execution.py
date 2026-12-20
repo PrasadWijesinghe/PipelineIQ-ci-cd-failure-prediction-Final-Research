@@ -282,12 +282,8 @@ def _diff_manifest_patch_fallback(patch: str) -> tuple[dict[str, int], set[str]]
         "wildcard_or_git_spec_added": 0,
         "peer_deps_changed_count": 0,
         "engines_field_changed": int('"engines"' in patch),
-        "overrides_or_resolutions_changed": int(
-            '"overrides"' in patch or '"resolutions"' in patch
-        ),
-        "lifecycle_scripts_changed": int(
-            any(f'"{k}"' in patch for k in _LIFECYCLE_SCRIPT_KEYS)
-        ),
+        "overrides_or_resolutions_changed": int('"overrides"' in patch or '"resolutions"' in patch),
+        "lifecycle_scripts_changed": int(any(f'"{k}"' in patch for k in _LIFECYCLE_SCRIPT_KEYS)),
     }
     touched: set[str] = set()
     for pkg in set(removed) | set(added):
@@ -399,11 +395,7 @@ def extract_pre_execution_features(
         or any(_NODE_CONFIG_FILE_RE.search(f.path) for f in context.changed_files)
     )
     uses_frozen_install = int(
-        any(
-            _FROZEN_INSTALL_RE.search(cmd)
-            for job in context.workflow_jobs
-            for cmd in job.commands
-        )
+        any(_FROZEN_INSTALL_RE.search(cmd) for job in context.workflow_jobs for cmd in job.commands)
     )
     has_non_linux_runner = int(
         any(

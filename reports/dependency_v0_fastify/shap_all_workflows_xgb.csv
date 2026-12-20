@@ -1,0 +1,16 @@
+feature,mean_abs_shap,share_pct,is_shortcut_candidate
+patch_version_bumps,5.408872,57.36124,False
+node_version_count,1.1580158,12.280789,False
+deps_updated_count,0.96920913,10.278489,False
+has_windows_or_macos_runner,0.7836955,8.311112,False
+repo_dep_fail_rate_30d,0.2832431,3.0038006,True
+manifest_files_changed,0.23670924,2.510308,False
+workflow_or_node_config_changed,0.2228651,2.3634906,False
+major_version_bumps,0.15367618,1.6297402,False
+manifest_lines_added,0.05915958,0.627389,False
+hours_since_last_dep_failure,0.045659944,0.48422498,True
+repo_dep_fail_rate_90d,0.044222645,0.4689824,True
+recent_dep_failure_streak,0.031072149,0.329521,True
+node_major_max,0.018429743,0.19544794,False
+node_major_spread,0.0075912233,0.08050513,False
+node_major_min,0.006060186,0.06426843,False

@@ -451,9 +451,8 @@ def build_dataset(
 
         for run in runs:
             run_created = _to_utc(run.created_at)
-            in_window = (
-                (start_utc is None or run_created >= start_utc)
-                and (end_utc is None or run_created < end_utc)
+            in_window = (start_utc is None or run_created >= start_utc) and (
+                end_utc is None or run_created < end_utc
             )
             key = (run.run_id, run.attempt)
             resolved = _resolve_run_label(

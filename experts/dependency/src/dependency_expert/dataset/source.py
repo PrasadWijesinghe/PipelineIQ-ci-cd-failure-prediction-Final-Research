@@ -326,9 +326,7 @@ class SqlDatasetSource:
             return None
         raw_path = Path(job.log_path)
         resolved = (
-            raw_path.resolve()
-            if raw_path.is_absolute()
-            else (self._data_dir / raw_path).resolve()
+            raw_path.resolve() if raw_path.is_absolute() else (self._data_dir / raw_path).resolve()
         )
         if not resolved.is_relative_to(self._data_dir):
             return None
