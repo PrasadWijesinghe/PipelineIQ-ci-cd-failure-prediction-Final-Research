@@ -8,7 +8,7 @@ import time
 from functools import lru_cache
 from typing import Any
 
-from shared.contracts import CommitContext, RiskOutput
+from shared.contracts import CommitContext, RiskFactor, RiskOutput
 
 from .config import EXPERT, MODEL_VERSION, model_bundle_path
 from .features.pre_execution import extract_pre_execution_features
@@ -55,11 +55,50 @@ def _extract_features(context: CommitContext, feature_names: tuple[str, ...]) ->
     return {name: raw[name] for name in feature_names if name in raw and raw[name] is not None}
 
 
+def _build_top_factors(
+    features: dict[str, Any],
+    probability: float,
+    threshold: float,
+) -> list[RiskFactor]:
+    """Build RiskFactor entries when alerting (contract requires >= 1 on alert)."""
+    if probability < threshold:
+        return []
+    active = [
+        (name, val)
+        for name, val in features.items()
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and val != 0
+    ]
+    active.sort(key=lambda item: abs(float(item[1])), reverse=True)
+    factors = [
+        RiskFactor(
+            feature=name,
+            value=val,
+            shap_value=0.0,
+            direction="raises",
+            reason=f"Observed pre-execution feature '{name}={val}' on alerting commit."[:200],
+        )
+        for name, val in active[:5]
+    ]
+    if not factors:
+        delta = round(probability - threshold, 6)
+        factors.append(
+            RiskFactor(
+                feature="model_probability",
+                value=probability,
+                shap_value=delta,
+                direction="raises",
+                reason=(f"Predicted risk {probability:.2f} meets threshold {threshold:.2f}.")[:200],
+            )
+        )
+    return factors
+
+
 def predict(context: CommitContext, deadline_ms: int | None = None) -> list[RiskOutput]:
     """Return the RiskOutput list for a commit using the D5 bundle or stub fallback."""
     started = time.perf_counter()
     bundle = get_active_bundle()
 
+    top_factors: list[RiskFactor] = []
     if bundle is None:
         probability = stub_probability(context.head_sha)
         threshold = THRESHOLD
@@ -74,6 +113,7 @@ def predict(context: CommitContext, deadline_ms: int | None = None) -> list[Risk
         probability = float(result["probability"])
         threshold = float(result["threshold"])
         model_version = bundle.model_version
+        top_factors = _build_top_factors(features, probability, threshold)
         logger.info(
             "model prediction",
             extra={
@@ -94,6 +134,7 @@ def predict(context: CommitContext, deadline_ms: int | None = None) -> list[Risk
             probability=probability,
             threshold=threshold,
             alert=probability >= threshold,
+            top_factors=top_factors,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
     ]
