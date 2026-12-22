@@ -7,6 +7,7 @@ read stored data. Nothing here talks to GitHub.
 from __future__ import annotations
 
 import gzip
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -48,9 +49,13 @@ class RunInfo:
     pr_numbers: tuple[int, ...] = ()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class JobInfo:
-    """One job of a run attempt, with its steps and where its log is stored."""
+    """One job of a run attempt and where its log is stored.
+
+    `steps` may be left empty unless the job's conclusion is `failure`: labelling reads the steps
+    of failed jobs only, and a large matrix repo has millions of steps in passing jobs.
+    """
 
     job_id: int
     run_id: int
@@ -80,6 +85,11 @@ class DatasetSource(Protocol):
     def read_log(self, log_path: str) -> str | None: ...
 
     def commit_message(self, repo: RepoInfo, sha: str) -> str | None: ...
+
+
+def _shared(text: str | None) -> str | None:
+    """One copy of a value that repeats in many rows (job names, statuses)."""
+    return None if text is None else sys.intern(text)
 
 
 def _in_window(created: datetime, start: datetime | None, end: datetime | None) -> bool:
@@ -129,6 +139,9 @@ class SqlDatasetSource:
 
     # DEFAULT: job ids are sent to Postgres in chunks of this size (keeps statements small).
     CHUNK = 5_000
+    # DEFAULT: runs per jobs query. A matrix repo can have hundreds of jobs per run, so this
+    # bounds how many job rows are in memory at once.
+    RUN_CHUNK = 200
 
     def __init__(self, engine: Engine, data_dir: Path) -> None:
         self._engine = engine
@@ -184,45 +197,70 @@ class SqlDatasetSource:
             ]
 
     def jobs(self, runs: Sequence[RunInfo]) -> list[JobInfo]:
-        """Jobs, steps and log rows for the given run attempts."""
+        """Jobs and log rows for the given run attempts, with the steps of failed jobs.
+
+        Reads only the columns it needs: `raw.jobs.raw` alone is gigabytes for a large repo.
+        """
         wanted = {(r.run_id, r.attempt) for r in runs}
         run_ids = sorted({r.run_id for r in runs})
         out: list[JobInfo] = []
         with Session(self._engine) as s:
-            for i in range(0, len(run_ids), self.CHUNK):
-                chunk = run_ids[i : i + self.CHUNK]
-                jobs = [
-                    j
-                    for j in s.scalars(select(m.Job).where(m.Job.run_id.in_(chunk))).all()
-                    if (j.run_id, j.attempt) in wanted
-                ]
-                ids = [j.job_id for j in jobs]
-                steps: dict[int, list[StepFacts]] = {}
-                logs: dict[int, m.Log] = {}
-                for k in range(0, len(ids), self.CHUNK):
-                    part = ids[k : k + self.CHUNK]
-                    for st in s.scalars(select(m.Step).where(m.Step.job_id.in_(part))).all():
-                        steps.setdefault(st.job_id, []).append(
-                            StepFacts(st.number, st.name, st.conclusion)
-                        )
-                    for lg in s.scalars(select(m.Log).where(m.Log.job_id.in_(part))).all():
-                        logs[lg.job_id] = lg
+            for i in range(0, len(run_ids), self.RUN_CHUNK):
+                q = (
+                    select(
+                        m.Job.job_id,
+                        m.Job.run_id,
+                        m.Job.attempt,
+                        m.Job.name,
+                        m.Job.job_key,
+                        m.Job.status,
+                        m.Job.conclusion,
+                    )
+                    .where(m.Job.run_id.in_(run_ids[i : i + self.RUN_CHUNK]))
+                    .order_by(m.Job.run_id, m.Job.attempt, m.Job.job_id)
+                )
+                jobs = [j for j in s.execute(q) if (j.run_id, j.attempt) in wanted]
+                steps = self._steps(s, [j.job_id for j in jobs if j.conclusion == "failure"])
+                logs = self._logs(s, [j.job_id for j in jobs])
                 for j in jobs:
-                    log_row = logs.get(j.job_id)
+                    log_path, log_status = logs.get(j.job_id, (None, None))
                     out.append(
                         JobInfo(
                             job_id=j.job_id,
                             run_id=j.run_id,
                             attempt=j.attempt,
-                            name=j.name,
-                            job_key=j.job_key,
-                            status=j.status,
-                            conclusion=j.conclusion,
+                            name=_shared(j.name),
+                            job_key=_shared(j.job_key),
+                            status=_shared(j.status),
+                            conclusion=_shared(j.conclusion),
                             steps=tuple(sorted(steps.get(j.job_id, []), key=lambda x: x.number)),
-                            log_path=log_row.storage_path if log_row is not None else None,
-                            log_status=log_row.status if log_row is not None else None,
+                            log_path=log_path,
+                            log_status=_shared(log_status),
                         )
                     )
+        return out
+
+    def _steps(self, s: Session, job_ids: Sequence[int]) -> dict[int, list[StepFacts]]:
+        """Steps of these jobs, by job id."""
+        out: dict[int, list[StepFacts]] = {}
+        for k in range(0, len(job_ids), self.CHUNK):
+            q = select(m.Step.job_id, m.Step.number, m.Step.name, m.Step.conclusion).where(
+                m.Step.job_id.in_(job_ids[k : k + self.CHUNK])
+            )
+            for st in s.execute(q):
+                out.setdefault(st.job_id, []).append(
+                    StepFacts(st.number, _shared(st.name), _shared(st.conclusion))
+                )
+        return out
+
+    def _logs(self, s: Session, job_ids: Sequence[int]) -> dict[int, tuple[str | None, str | None]]:
+        """(storage path, status) of these jobs' stored logs, by job id."""
+        out: dict[int, tuple[str | None, str | None]] = {}
+        for k in range(0, len(job_ids), self.CHUNK):
+            q = select(m.Log.job_id, m.Log.storage_path, m.Log.status).where(
+                m.Log.job_id.in_(job_ids[k : k + self.CHUNK])
+            )
+            out.update({lg.job_id: (lg.storage_path, lg.status) for lg in s.execute(q)})
         return out
 
     def read_log(self, log_path: str) -> str | None:
