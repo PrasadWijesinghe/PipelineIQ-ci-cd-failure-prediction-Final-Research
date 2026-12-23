@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
@@ -153,7 +154,7 @@ def test_manifest(built: Any) -> None:
     assert m["label_counts"]["y_build"] == {"0": 5, "1": 4}
     assert m["repos"][sc.REPO]["rows"] == 9
     assert m["skipped_commits"] == {"run_not_completed": 1, "all_runs_cancelled": 1}
-    assert m["versions"] == {"label_rules": "1", "parser": "2"}
+    assert m["versions"] == {"label_rules": "2", "parser": "3"}
     assert sum(len(v) for v in m["features"].values()) == len(FEATURE_NAMES)
     for name, info in m["files"].items():
         assert hashlib.sha256((out / name).read_bytes()).hexdigest() == info["sha256"]
@@ -177,3 +178,24 @@ def test_relabelling_replaces_earlier_labels(tmp_path: Path) -> None:
     _build(tmp_path, "a", sink)
     _build(tmp_path, "b", sink)
     assert len(sink.labels) == 5
+
+
+def test_steps_of_jobs_that_did_not_fail_never_change_the_dataset(tmp_path: Path) -> None:
+    """`SqlDatasetSource` leaves those steps out to save memory, so nothing may depend on them."""
+    full = sc.source()
+    trimmed = sc.source()
+    trimmed.job_rows = [
+        j if j.conclusion == "failure" else dataclasses.replace(j, steps=())
+        for j in trimmed.job_rows
+    ]
+    assert trimmed.job_rows != full.job_rows
+    for name, source in (("full", full), ("trimmed", trimmed)):
+        build_dataset(
+            source, sc.history(), tmp_path / name, DatasetSettings(version="v1"), tagger=None
+        )
+    for file in ("rows", "fix_candidates", "job_decisions", "outcomes"):
+        a, b = (
+            pq.read_table(tmp_path / name / "v1" / f"{file}.parquet")
+            for name in ("full", "trimmed")
+        )
+        assert a.equals(b), file

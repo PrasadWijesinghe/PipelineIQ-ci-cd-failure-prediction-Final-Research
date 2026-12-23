@@ -94,11 +94,28 @@ _HINTS: dict[str, re.Pattern[str]] = {
     "network": re.compile(
         r"\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN)\b|socket hang up|getaddrinfo ENOTFOUND"
     ),
+    # A step or job time limit, or Nx giving up because no task finished for a long time.
+    "timeout": re.compile(
+        r"The (?:action|job) .*has timed out after \d+ minutes|"
+        r"has exceeded the maximum execution time of|No new completed tasks after \d+ seconds"
+    ),
+    # Nx Cloud stopped the whole run (GitHub's own cancellation is the "runner" hint).
+    "cancelled": re.compile(
+        r"\bCI (?:pipeline )?execution \S+ (?:was )?cancell?ed\b|"
+        r"\bCI (?:pipeline )?execution \S+ failed\. Reason: "
+        r"(?:.*\bcancell?ed\b|A command was issued to stop )"
+    ),
+    "rate_limit": re.compile(r"API rate limit exceeded"),
     "test": re.compile(
         r"Test Files\s+\d+ failed|Tests:?\s+\d+ failed|^\s*\d+ failing$|^\s*FAIL\s+\S|"
         r"\bAssertionError\b"
     ),
 }
+
+# --- Nx summary table ------------------------------------------------------------------------
+_NX_HEADER = re.compile(r"^│\s*Status\s*│\s*Task\b")
+_NX_FAILED_ROW = re.compile(r"^│\s+✖\s+(?:Failed\s+)?(?P<task>\S+:\S+)\s")
+_NX_FAILED_TOTAL = re.compile(r"^│ (?P<n>\d+)\s+│ Failed Tasks\s")
 
 SUB_LABEL_OF_TOOL = {"tsc": "tsc", "eslint": "eslint", "prettier": "format", "bundler": "bundler"}
 # DEFAULT: keep at most this many locations per tool and step; counts still include every error.
@@ -422,3 +439,22 @@ def find_hints(lines: list[str]) -> set[str]:
             if name not in hints and pattern.search(line):
                 hints.add(name)
     return hints
+
+
+def nx_failed_targets(lines: list[str]) -> list[str]:
+    """Targets of the failed tasks in the last Nx summary table (`web:lint` gives `lint`).
+
+    Empty unless the rows read match the table's own "Failed Tasks" total, because end-to-end
+    tests print the output of nested Nx runs. Long names are cut by Nx and end with "…".
+    """
+    rows: list[str] = []
+    result: list[str] = []
+    for line in lines:
+        if _NX_HEADER.match(line):
+            rows = []
+        elif row := _NX_FAILED_ROW.match(line):
+            rows.append(row.group("task").split(":", 1)[1])
+        elif total := _NX_FAILED_TOTAL.match(line):
+            result = rows if len(rows) == int(total.group("n")) else []
+            rows = []
+    return result

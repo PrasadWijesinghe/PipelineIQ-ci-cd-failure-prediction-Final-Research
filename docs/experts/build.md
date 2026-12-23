@@ -88,7 +88,7 @@ calls per repo. Report: `data/reports/build_screen-<date>.md`.
 
 Every failed job attempt gets a decision. The rules only ever **claim** the `build` category;
 a job they do not claim is left to the other members' rules. Claimed jobs become shared
-`FailureLabel`s (`category="build"`, `labelled_by="rule"`, `rule_name="build.<rule>.v1"`) in
+`FailureLabel`s (`category="build"`, `labelled_by="rule"`, `rule_name="build.<rule>.v2"`) in
 `platform.failure_labels`, with `is_final=false` (D15: conflicts go to manual review).
 
 First the log is cleaned and split into steps (`parsing/clean.py`): timestamps and colour codes
@@ -103,24 +103,38 @@ marked with `Process completed with exit code N`. Parsers (`parsing/tools.py`) t
 | Bundlers | Vite/Rollup `error during build` and `Could not resolve`, webpack `ERROR in` and `Module not found`, esbuild `✘ [ERROR]`, Next.js `Failed to compile` | `bundler` |
 
 Signs of other causes are noted as hints: dependency (`ERESOLVE`, `ERR_PNPM_*`), resource (heap
-out of memory, no disk space), runner lost, network errors, and test-runner summaries.
+out of memory, no disk space), runner lost, a step or run that timed out, a cancelled Nx Cloud run,
+a GitHub API rate limit, network errors, and test-runner summaries. When a step ends with Nx's
+summary table, the failed tasks are read from it, but only if the rows match the table's own
+"Failed Tasks" total (end-to-end tests print the output of nested Nx runs).
 
 | Rule (first match wins) | When | Confidence |
 |---|---|---|
 | `not_build_setup_step` | The failed step is checkout, setup-node, cache or an install | not claimed |
 | `not_build_resource` / `_dependency` / `_runner` | No tool error, and the step shows that cause | not claimed |
-| `not_build_test_failure` | No tool error, and a test runner reported failures | not claimed |
+| `not_build_timeout` / `_cancelled` / `_rate_limit` | No tool error, and the step timed out, its run was cancelled, or the GitHub API refused the call | not claimed |
+| `not_build_test_failure` | No tool error, and a test runner reported failures or every failed Nx task is a test target. A failed Nx build, lint or type-check task outweighs test output | not claimed |
+| `not_build_unclear_cut_log` | The log has no exit-code marker, and anything other than `build_step_tool_error` would have claimed it | not claimed |
 | `build_step_tool_error` | A tool error in a build, lint, format or type-check step | **high** |
 | `tool_error_other_step` | A tool error in a step with another name (for example `./ci.sh`) | medium |
 | `build_step_no_signature` | A build-type step failed but no known tool output was found | medium, sub-label `build_other` |
 | `tool_error_in_test_step` | A tool error inside a step that also reports test failures (for example ts-jest) | low |
 | `tool_error_with_other_cause` | A tool error next to an out-of-memory or dependency error | low |
-| `..._whole_log` | The log has no exit-code marker (cut short), so the whole log was read | one level lower |
+| `build_step_tool_error_whole_log` | The log has no exit-code marker (cut short), so the whole log was read | one level lower |
 | `build_step_name_only` | No log (expired or never fetched); only the step name says build, lint or type-check | low |
 
 If the same job **passed on a re-run of the same SHA**, the confidence drops one level and a note
 is added. Builds are mostly deterministic, but pull-request runs build a merge commit, so a
 re-run can see a different base branch.
+
+**Rules version 2 (22 December 2026).** A first manual check of 118 jobs (105 with a log, two
+people) showed that the version 1 rules claimed too much: about half of the sampled claims were
+build failures. The wrong ones were mostly timeouts, cancelled Nx Cloud runs and cut-short logs, so
+version 2 declines those. The rules were changed after seeing these jobs, so they cannot measure
+version 2: that needs a fresh sample. Known limits: a step that only repeats other jobs' results
+(a "gate") is still claimed when its name says lint or build, because the job behind it is
+sometimes a real lint failure that no rule claims; and `tool_error_in_test_step` is unchanged,
+because the two people disagreed on it.
 
 **Manual check (to do):** like the Test expert, take a random sample of about 50 jobs per
 sub-label and per "not claimed" reason, label them independently, and report Cohen's kappa.

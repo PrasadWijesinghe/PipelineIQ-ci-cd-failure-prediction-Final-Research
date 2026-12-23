@@ -18,7 +18,9 @@ from ..parsing.signals import JobSignals, StepSignals
 from ..parsing.tools import Finding
 
 # DEFAULT: bump when a rule changes; datasets and labels record it.
-LABEL_RULES_VERSION = "1"
+# 2: after the first manual label check (22 Dec 2026): timeouts, cancelled runs and rate
+#    limits are not build failures; cut-short logs are claimed only for build_step_tool_error.
+LABEL_RULES_VERSION = "2"
 
 Confidence = Literal["high", "medium", "low"]
 FAILED = frozenset({"failure"})
@@ -38,6 +40,20 @@ _SETUP_STEP = re.compile(
     r"run (?:pnpm/action-setup|corepack enable|npm i(?:nstall)? -g))"
 )
 _TEST_STEP = re.compile(r"(?i)(?<![\w-])(?:test|tests|jest|mocha|vitest|playwright|e2e|cypress)\b")
+# Targets of failed Nx tasks, by how they start: "e2e-ci--src/a.test.ts", "build-base", "oxlint".
+_TEST_TARGET = re.compile(r"(?i)^(?:e2e|tests?|vitest|jest|cypress|playwright)(?![a-z])")
+_BUILD_TARGET = re.compile(
+    r"(?i)^(?:build|compile|bundle|tsc|type-?check|(?:es|ox)?lint|format|prettier)(?![a-z])"
+)
+# Causes that rule out a build failure when the step shows no tool error, first match wins.
+_NOT_BUILD_HINTS = (
+    "dependency",
+    "resource",
+    "runner",
+    "timeout",
+    "cancelled",
+    "rate_limit",
+)
 _SUB_FROM_STEP: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?i)tsc|type-?check|check-types|types\b|vue-tsc|svelte-check"), "tsc"),
     (re.compile(r"(?i)prettier|format|fmt"), "format"),
@@ -145,9 +161,14 @@ def _from_log(job: JobFacts, failed_api: StepFacts | None, step: StepSignals) ->
     primary = _primary(step.findings)
     blocking = step.hints & {"resource", "runner", "dependency"}
     if primary is None:
-        if blocking:
-            return LabelDecision(False, f"not_build_{sorted(blocking)[0]}")
-        if "test" in step.hints or _is_test(names):
+        for hint in _NOT_BUILD_HINTS:
+            if hint in step.hints:
+                return LabelDecision(False, f"not_build_{hint}")
+        targets = step.failed_targets
+        if targets and all(_TEST_TARGET.match(t) for t in targets):
+            return LabelDecision(False, "not_build_test_failure")
+        build_task_failed = any(_BUILD_TARGET.match(t) for t in targets)
+        if not build_task_failed and ("test" in step.hints or _is_test(names)):
             return LabelDecision(False, "not_build_test_failure")
         if is_build_command(names):
             return _claim("build_step_no_signature", "build_other", "medium", (), None)
@@ -173,7 +194,12 @@ def _from_log(job: JobFacts, failed_api: StepFacts | None, step: StepSignals) ->
 def _from_whole_log(
     job: JobFacts, failed_api: StepFacts | None, signals: JobSignals
 ) -> LabelDecision:
-    """No exit-code marker (log cut short): read the whole log as one block, with less trust."""
+    """No exit-code marker (log cut short): read the whole log as one block, with less trust.
+
+    Only a tool error in a build step is claimed. In the first manual label check the other
+    rules were wrong on every cut-short log (0 of 32): those jobs had timed out, been cancelled
+    or failed in set-up.
+    """
     merged = StepSignals(
         index=0,
         title="",
@@ -184,6 +210,8 @@ def _from_whole_log(
     decision = _from_log(job, failed_api, merged)
     if not decision.claimed:
         return decision
+    if decision.rule_name != "build_step_tool_error":
+        return LabelDecision(False, "not_build_unclear_cut_log")
     return _claim(
         decision.rule_name + "_whole_log",
         decision.sub_label or "build_other",

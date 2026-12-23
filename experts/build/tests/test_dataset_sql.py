@@ -6,6 +6,7 @@ the collector does, and checks that building from SQL gives exactly the in-memor
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 from collections.abc import Iterator
 from pathlib import Path
@@ -224,3 +225,18 @@ def test_sql_build_matches_memory_and_stores_labels(engine: Engine, tmp_path: Pa
             .where(m.FailureLabelRow.category == "build")
         )
     assert (count, build) == (6, 5)
+
+
+def test_sql_jobs_load_steps_of_failed_jobs_only(
+    engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The scenario was seeded by the test above (module-scoped database).
+    monkeypatch.setattr(SqlDatasetSource, "RUN_CHUNK", 2)  # several chunks
+    monkeypatch.setattr(SqlDatasetSource, "CHUNK", 2)
+    source = SqlDatasetSource(engine, tmp_path)
+    got = {j.job_id: j for j in source.jobs(sc.runs())}
+    expected = {j.job_id: j for j in sc.jobs()}
+    assert got.keys() == expected.keys()
+    for job_id, job in expected.items():
+        want = job if job.conclusion == "failure" else dataclasses.replace(job, steps=())
+        assert got[job_id] == want
