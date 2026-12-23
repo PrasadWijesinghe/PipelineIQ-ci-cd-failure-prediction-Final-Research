@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .clean import split_sections
-from .tools import Finding, find_hints, parse_tools
+from .tools import Finding, find_hints, nx_failed_targets, parse_tools
 
 # DEFAULT: bump when parsing changes in a way that changes labels; datasets record it.
-PARSER_VERSION = "2"  # 2: oxfmt output (28 Oct 2026)
+# 2: oxfmt output (28 Oct 2026)
+# 3: timeout, cancelled and rate-limit hints; Nx failed tasks (22 Dec 2026)
+PARSER_VERSION = "3"
 
 
 @dataclass
@@ -20,6 +22,7 @@ class StepSignals:
     exit_code: int | None
     findings: list[Finding] = field(default_factory=list)
     hints: set[str] = field(default_factory=set)
+    failed_targets: list[str] = field(default_factory=list)  # from Nx's summary table
 
     @property
     def failed(self) -> bool:
@@ -83,6 +86,7 @@ def parse_job_log(text: str) -> JobSignals:
                 exit_code=section.exit_code,
                 findings=parse_tools(section.lines),
                 hints=find_hints(section.lines),
+                failed_targets=nx_failed_targets(section.lines),
             )
         )
     return JobSignals(steps=steps)

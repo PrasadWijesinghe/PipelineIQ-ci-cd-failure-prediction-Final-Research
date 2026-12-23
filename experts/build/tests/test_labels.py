@@ -142,7 +142,7 @@ def test_failure_label_contract() -> None:
     assert label.category is FailureCategory.BUILD
     assert label.sub_label == "tsc"
     assert label.labelled_by == "rule"
-    assert label.rule_name == "build.build_step_tool_error.v1"
+    assert label.rule_name == "build.build_step_tool_error.v2"
     assert (label.repo.full_name, label.run_id, label.job_id) == ("acme/acme-web", 1, 11)
     with pytest.raises(ValueError):
         to_failure_label(job, decide(_job("Run npm install"), None))
@@ -175,3 +175,114 @@ def test_custom_lint_script_is_a_build_failure_without_signature() -> None:
         "build_other",
         "medium",
     )
+
+
+def _step_log(command: str, *output: str, exit_line: bool = True) -> str:
+    """A made-up one-step log."""
+    lines = [f"##[group]Run {command}", command, "##[endgroup]", *output]
+    if exit_line:
+        lines.append("##[error]Process completed with exit code 1.")
+    return "\n".join(f"2026-12-01T10:00:00.0000000Z {x}" for x in lines) + "\n"
+
+
+def _nx_table(total: int, *failed: str) -> list[str]:
+    return [
+        "│ Status │ Task │ Duration │ Cache Status │",
+        "│   ✔    │ web:copy-assets │ 1s │ Cache Miss │",
+        *[
+            f"│        ✖ Failed           {task}          1s          Cache Miss     │"
+            for task in failed
+        ],
+        "│  ✖ Dependencies failed    web:deploy     N/A      N/A         │",
+        f"│ {total}      │ Failed Tasks      │ 0.1%  │ Failure Percentage │",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "rule"),
+    [
+        (" NX   No new completed tasks after 3600 seconds.", "not_build_timeout"),
+        (
+            "The job running on runner X has exceeded the maximum execution time of 60 minutes.",
+            "not_build_timeout",
+        ),
+        (
+            "CI pipeline execution 1-1 cancelled. Reason: One or more workflows were cancelled.",
+            "not_build_cancelled",
+        ),
+        (
+            "CI execution '1-1-linux' failed. Reason: One or more workflows were cancelled.",
+            "not_build_cancelled",
+        ),
+        (
+            "CI execution '1-1-linux' failed. Reason: A command was issued to stop all agents.",
+            "not_build_cancelled",
+        ),
+        ("HttpError: API rate limit exceeded for installation.", "not_build_rate_limit"),
+    ],
+)
+def test_stopped_runs_are_not_build_failures(line: str, rule: str) -> None:
+    d = decide(_job("Run npm run build"), parse_job_log(_step_log("npm run build", line)))
+    assert (d.claimed, d.rule_name) == (False, rule)
+
+
+def test_step_timeout_without_an_exit_marker_is_not_a_build_failure() -> None:
+    line = "##[error]The action 'Lint and build' has timed out after 100 minutes."
+    log = _step_log("npm run build", line, exit_line=False)
+    d = decide(_job("Lint and build"), parse_job_log(log))
+    assert (d.claimed, d.rule_name) == (False, "not_build_timeout")
+
+
+def test_a_tool_error_in_a_cancelled_step_is_still_claimed() -> None:
+    log = _step_log(
+        "npm run build",
+        "src/a.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.",
+        "CI pipeline execution 1-1 cancelled. Reason: One or more workflows were cancelled.",
+    )
+    d = decide(_job("Run npm run build"), parse_job_log(log))
+    assert (d.claimed, d.rule_name, d.sub_label) == (True, "build_step_tool_error", "tsc")
+
+
+def test_a_command_timeout_inside_a_build_does_not_count_as_a_step_timeout() -> None:
+    log = _step_log("npm run build", "Command timed out after 300s: codegen")
+    d = decide(_job("Run npm run build"), parse_job_log(log))
+    assert (d.claimed, d.rule_name) == (True, "build_step_no_signature")
+
+
+@pytest.mark.parametrize(
+    ("step", "command", "output"),
+    [
+        ("Run npm run build", "npm run build", "Error: codegen failed"),  # no signature
+        ("Run ./ci.sh", "./ci.sh", "src/a.ts(1,2): error TS2322: Bad type."),  # other step
+        ("Run ./ci.sh", "./ci.sh", "src/a.ts(1,2): error TS2322: Bad.\nTests: 2 failed"),
+        ("Run npm run build", "npm run build", "src/a.ts(1,2): error TS2322: Bad.\nERR_PNPM_X"),
+    ],
+)
+def test_cut_short_logs_are_claimed_only_for_a_tool_error_in_a_build_step(
+    step: str, command: str, output: str
+) -> None:
+    log = _step_log(command, *output.split("\n"), exit_line=False)
+    d = decide(_job(step), parse_job_log(log))
+    assert (d.claimed, d.rule_name) == (False, "not_build_unclear_cut_log")
+
+
+@pytest.mark.parametrize(
+    ("table", "claimed"),
+    [
+        (_nx_table(2, "web:e2e-ci--src/a.test.ts", "api:test"), False),
+        (_nx_table(1, "web:oxlint"), True),
+        (_nx_table(2, "web:build-base", "web:test"), True),
+        (_nx_table(2, "web:test"), True),  # rows do not match the total: the table is ignored
+        (_nx_table(1, "web:valid…"), True),  # neither a test nor a build target: as before
+    ],
+)
+def test_failed_nx_tasks_decide_between_test_and_build(table: list[str], claimed: bool) -> None:
+    d = decide(_job("Run Lint/Test/Build"), parse_job_log(_step_log("npm run ci", *table)))
+    assert d.claimed is claimed
+    assert d.rule_name == ("build_step_no_signature" if claimed else "not_build_test_failure")
+
+
+def test_a_failed_nx_build_task_outweighs_test_output_in_the_same_step() -> None:
+    log = _step_log("npm run ci", " FAIL  src/a.test.ts", *_nx_table(1, "web:typecheck"))
+    d = decide(_job("Run Lint/Test/Build"), parse_job_log(log))
+    assert (d.claimed, d.rule_name) == (True, "build_step_no_signature")
