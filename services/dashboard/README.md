@@ -101,20 +101,28 @@ Open `http://127.0.0.1:5173/#/infra`. Vite proxies `/infra-api` to `http://127.0
 ### Build Expert
 
 The **Build Expert** tab talks to the Build expert (`experts/build`) through the dev server's
-`/build-api` proxy (port 8102). Start the expert with a trained model first, for example with the
-demo kit (`uv run python demo-kit/run_api.py`), or with
-`BUILD_MODEL_DIR=models/build/m4 uv run uvicorn build_expert.api:app --port 8102`. The page:
+`/build-api` proxy (port 8102); under Docker, nginx has the same route. Start the expert with a
+trained model first:
+`BUILD_MODEL_DIR=models/build/m6 uv run --env-file .env uvicorn build_expert.api:app --port 8102`.
+The model's dataset history (`data/datasets/build/<version>/`: `outcomes.parquet`, `manifest.json`)
+must be there too. The page:
 
 - **Before CI:** sends a real commit (`CommitContext`) to `POST /predict` and shows the chance of a
   build failure against the model's alert threshold, the tsc / lint / bundler risks, and the SHAP
-  risk factors in plain words.
+  risk factors in plain words. A tool score that did badly in testing is marked as not reliable, a
+  tool without a model as not predicted, and `nrwl/nx` commits carry a warning because their
+  training labels did not hold up in the manual check.
 - **After a failure:** sends a failed job (`RoutedFailure`) to `POST /diagnose` and shows the tool,
   the error codes and file locations, evidence lines from the log, and the fix steps; a failure that
   is not a build problem is shown as handed back with the suggested category.
-- Lists example commits and failed jobs when the expert runs with `BUILD_EXAMPLES_DIR` (the demo kit
-  sets it); any `CommitContext` or `RoutedFailure` JSON file can also be uploaded.
+- Lists example commits and failed jobs when the expert runs with `BUILD_EXAMPLES_DIR`
+  (`commits/*.json` and `failures/*.json`); any `CommitContext` or `RoutedFailure` JSON file can also be uploaded.
 - Reads the model's version, threshold and test results from `GET /model`, so no number is typed
-  into the page. If the expert is not running, the page says so and shows how to start it.
+  into the page, and says whether F1 and PR-AUC are above or below the best simple rule. If the
+  expert is not running, the page says so and shows how to start it.
+
+The shared failure page shows the Build expert's tool, files, lines and error codes through
+`src/build/BuildDetailsPanel.tsx`.
 
 ### Dependency Expert log classifier
 

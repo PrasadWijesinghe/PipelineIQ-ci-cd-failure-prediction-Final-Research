@@ -1,4 +1,5 @@
 import { AsyncView, Empty, Page } from "../components/ui";
+import BuildDetailsPanel from "../build/BuildDetailsPanel";
 import { ReviewForm } from "../components/ReviewForm";
 import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
@@ -41,6 +42,7 @@ function DiagnosisCard({ d, view, onSaved }: { d: Diagnosis; view: FailureView; 
       {d.status === "diagnosed" && (
         <>
           {d.details?.expert === "test" && <TriagePanel t={d.details} />}
+          {d.details?.expert === "build" && <BuildDetailsPanel details={d.details} />}
           <p className="pq-cause">{d.root_cause}</p>
           <p className="pq-dim pq-small">confidence {pct(d.confidence)} · {d.llm_model ?? "no model"} · {when(d.created_at)}</p>
           <h4>Evidence</h4>
@@ -90,7 +92,7 @@ function DiagnosisCard({ d, view, onSaved }: { d: Diagnosis; view: FailureView; 
 /** Diagnoses grouped per expert, newest first; a re-run adds a diagnosis instead of replacing one. */
 function byExpert(diagnoses: Diagnosis[]): Diagnosis[][] {
   const groups = new Map<string, Diagnosis[]>();
-  for (const d of [...diagnoses].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+  for (const d of [...diagnoses].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))) {
     groups.set(d.expert, [...(groups.get(d.expert) ?? []), d]);
   }
   return [...groups.values()];
