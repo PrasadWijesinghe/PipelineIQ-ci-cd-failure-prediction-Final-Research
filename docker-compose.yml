@@ -122,6 +122,16 @@ services:
 
   build-worker:
     <<: *expert-worker
+    # DEFAULT: same as testing-worker: the diagnosis is posted to the backend API (on the host unless
+    # EXPERT_BACKEND_URL says otherwise; empty posts nowhere), and the full stored log is read when
+    # data/logs has it, else the router's excerpt.
+    environment:
+      <<: *expert-env
+      BACKEND_URL: "${EXPERT_BACKEND_URL-http://host.docker.internal:8000}"
+      DATA_DIR: /data
+    volumes:
+      - ./data/logs:/data/logs:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
     image: pipelineiq-expert-build
     command: ["python", "-m", "build_expert.worker"]
     depends_on: { redis: { condition: service_healthy }, build-api: { condition: service_started } }

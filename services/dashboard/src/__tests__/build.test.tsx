@@ -188,7 +188,7 @@ describe("BuildDetailsPanel", () => {
 
   it("says so when the log names no file", () => {
     render(<BuildDetailsPanel details={{ tool: "other" }} />);
-    expect(screen.getByText("The log names no file.")).toBeInTheDocument();
+    expect(screen.getByText("No file or line could be read from the log.")).toBeInTheDocument();
   });
 });
 

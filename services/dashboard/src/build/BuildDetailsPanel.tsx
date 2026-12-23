@@ -34,7 +34,7 @@ export default function BuildDetailsPanel({ details }: { details: BuildDetails }
   return (
     <section className="bx-details" aria-label="Build failure details">
       <p>Failed in <b>{TOOL_NAMES[details.tool] ?? details.tool}</b></p>
-      {locations.length > 0 ? <LocationsTable locations={locations} /> : <p className="bx-muted">The log names no file.</p>}
+      {locations.length > 0 ? <LocationsTable locations={locations} /> : <p className="bx-muted">No file or line could be read from the log.</p>}
     </section>
   );
 }
