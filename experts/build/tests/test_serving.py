@@ -175,3 +175,20 @@ def test_model_endpoint_reads_the_bundle_metrics(
     assert body["dataset_id"] == "build/v1"
     assert 0 < body["test"]["f1"] <= 1 and body["test"]["commits"] > 0
     assert body["best_baseline"]["f1"] is not None
+    assert set(body["sub_risks"]) == {"tsc", "lint", "bundler"}
+    for quality in body["sub_risks"].values():
+        assert quality["trained"] is True
+        assert 0 <= quality["pr_auc"] <= 1 and quality["failures"] > 0
+
+
+def test_model_endpoint_says_when_a_sub_risk_has_no_model(bundle: tuple[Path, Path]) -> None:
+    from dataclasses import replace
+
+    from build_expert.showcase import model_summary
+
+    out, data_dir = bundle
+    loaded = BuildPredictor.load(out, data_dir)
+    subs = {k: v for k, v in loaded.subs.items() if k != "bundler"}
+    summary = model_summary(replace(loaded, subs=subs))
+    assert summary["sub_risks"]["bundler"]["trained"] is False
+    assert summary["sub_risks"]["tsc"]["trained"] is True

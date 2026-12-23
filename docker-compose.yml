@@ -105,7 +105,19 @@ services:
     <<: *expert-api
     build: { context: ., dockerfile: experts/build/Dockerfile }
     image: pipelineiq-expert-build
-    environment: { <<: *expert-env, EXPERT_PORT: "8102" }
+    # DEFAULT: the trained model, its dataset's history and the example files are mounted read-only,
+    # not baked into the image. The stub answers when the model folder is missing (GET /model says
+    # which). BUILD_MODEL_VERSION picks another folder under models/build.
+    environment:
+      <<: *expert-env
+      EXPERT_PORT: "8102"
+      BUILD_MODEL_DIR: "/models/build/${BUILD_MODEL_VERSION:-m6}"
+      BUILD_EXAMPLES_DIR: /examples
+      DATA_DIR: /data
+    volumes:
+      - ./models:/models:ro
+      - ./data/datasets/build:/data/datasets/build:ro
+      - "${BUILD_EXAMPLES_PATH:-./data/build-examples}:/examples:ro"
     ports: ["127.0.0.1:8102:8102"]
 
   build-worker:
@@ -230,7 +242,7 @@ services:
     build: { context: ./services/dashboard, dockerfile: Dockerfile }
     image: pipelineiq-dashboard
     ports: ["127.0.0.1:3000:80"]
-    depends_on: { infra-api: { condition: service_started } }
+    depends_on: { build-api: { condition: service_started }, infra-api: { condition: service_started } }
     restart: unless-stopped
 
 volumes:

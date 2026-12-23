@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUp,
   CheckCircle2,
-  FileCode2,
   GitCommitHorizontal,
   LoaderCircle,
   RefreshCw,
@@ -22,20 +21,27 @@ import {
   getExample,
   getExamples,
   getModel,
+  hasUncertainLabels,
   type Input,
+  isUnreliable,
   levelOf,
   type ModelSummary,
   pct,
   predict,
   type RiskOutput,
+  type SubRiskQuality,
+  TOOL_NAMES,
+  versusBaseline,
 } from "./api";
+import { Link } from "../lib/router";
+import { LocationsTable } from "./BuildDetailsPanel";
 import "./build-expert.css";
 
 type Mode = "predict" | "diagnose";
 type ApiState = "checking" | "connected" | "offline";
 
 const KIND: Record<Mode, ExampleKind> = { predict: "commits", diagnose: "failures" };
-const TOOL_NAMES: Record<string, string> = { tsc: "TypeScript (tsc)", eslint: "ESLint", bundler: "Bundler", other: "Build (format or other)" };
+const START_COMMAND = "BUILD_MODEL_DIR=models/build/<version> uv run --env-file .env uvicorn build_expert.api:app --port 8102";
 const SUB_RISK_NAMES: Record<string, string> = { tsc: "TypeScript", lint: "Lint and format", bundler: "Bundler" };
 
 function ModelStrip({ model }: { model: ModelSummary | null }) {
@@ -43,8 +49,8 @@ function ModelStrip({ model }: { model: ModelSummary | null }) {
   if (!model.loaded) {
     return (
       <div className="bx-note warn">
-        <AlertTriangle size={15} /> No trained model is loaded, so the expert answers with its placeholder. Start it with
-        <code>uv run python demo-kit/run_api.py</code>.
+        <AlertTriangle size={15} /> No trained model is loaded, so these answers are placeholders, not predictions. Start the expert with a model:
+        <code>{START_COMMAND}</code>
       </div>
     );
   }
@@ -64,15 +70,18 @@ function ModelStrip({ model }: { model: ModelSummary | null }) {
       <div>
         <span>Test F1</span>
         <strong>{t?.f1 != null ? t.f1.toFixed(3) : "n/a"}</strong>
-        <small>best baseline {model.best_baseline?.f1 != null ? model.best_baseline.f1.toFixed(3) : "n/a"}</small>
+        <small>{versusBaseline(t?.f1, model.best_baseline?.f1)}</small>
       </div>
       <div>
         <span>Test PR-AUC</span>
         <strong>{t?.pr_auc != null ? t.pr_auc.toFixed(3) : "n/a"}</strong>
-        <small>
-          {t?.commits != null ? `${t.commits.toLocaleString()} newest commits, ${t.failures ?? "?"} failed` : "newest commits"}
-        </small>
+        <small>{versusBaseline(t?.pr_auc, model.best_baseline?.pr_auc)}</small>
       </div>
+      <p className="bx-stats-note">
+        {t?.commits != null ? `Tested on the ${t.commits.toLocaleString("en")} newest commits, ${t.failures ?? "?"} of them build failures. ` : ""}
+        F1 scores the alerts; PR-AUC scores how well risky commits are ranked above safe ones.
+        {model.best_baseline?.description ? ` Best simple rule: ${model.best_baseline.description}.` : ""}
+      </p>
     </div>
   );
 }
@@ -146,7 +155,7 @@ function InputPanel({
         <p className="bx-muted">
           {apiState === "offline"
             ? "The Build expert is not reachable."
-            : `No example ${what}s. Start the expert with the demo kit (run_api.py) to list them, or upload a JSON file below.`}
+            : `No example ${what}s. Set BUILD_EXAMPLES_DIR for the expert to list some, or upload a JSON file below.`}
         </p>
       )}
 
@@ -177,7 +186,49 @@ function InputPanel({
   );
 }
 
-function RiskResult({ input, out }: { input: Input; out: RiskOutput }) {
+function UncertainRepoNote() {
+  return (
+    <p className="bx-note warn">
+      <AlertTriangle size={14} />
+      <span>
+        Be careful with nrwl/nx: most of the job failures we checked by hand in this repo were labelled as build failures but were not,
+        and the model learned from such labels.
+      </span>
+    </p>
+  );
+}
+
+function SubRisk({ name, value, quality }: { name: string; value: number | undefined; quality: SubRiskQuality | undefined }) {
+  if (value == null) {
+    return (
+      <div className="bx-subrisk off">
+        <span>{name}</span>
+        <small>not predicted: too few past failures to learn from</small>
+      </div>
+    );
+  }
+  const weak = isUnreliable(quality);
+  return (
+    <div className={`bx-subrisk ${weak ? "weak" : ""}`}>
+      <span>{name}</span>
+      <div className="bx-bar"><div style={{ width: `${Math.min(100, value * 100)}%` }} /></div>
+      <strong>{pct(value)}</strong>
+      {weak ? <small>not reliable: this score found few of the real failures in testing</small> : null}
+    </div>
+  );
+}
+
+function RiskResult({ input, out, model }: { input: Input; out: RiskOutput; model: ModelSummary | null }) {
+  if (out.status === "error") {
+    return (
+      <section className="bx-panel bx-result" aria-live="polite">
+        <p className="bx-step">Prediction · {input.label}</p>
+        <p className="bx-note warn"><AlertTriangle size={14} /> <span>The expert could not score this commit. {out.error_message}</span></p>
+      </section>
+    );
+  }
+  const quality = model?.sub_risks;
+  const tools = [...new Set([...Object.keys(out.sub_risks), ...Object.keys(quality ?? {})])];
   const level = levelOf(out);
   const p = out.probability ?? 0;
   const maxShap = Math.max(0.0001, ...out.top_factors.map((f) => Math.abs(f.shap_value)));
@@ -212,20 +263,21 @@ function RiskResult({ input, out }: { input: Input; out: RiskOutput }) {
       ) : null}
       {out.status === "degraded" ? (
         <p className="bx-note warn">
-          <AlertTriangle size={14} /> This repo has no history in the model's data, so its history features were missing.
+          <AlertTriangle size={14} />
+          <span>This repo has no history in the model's data, so its history features were missing.</span>
         </p>
       ) : null}
 
-      <h3 className="bx-sub">Which tool is most at risk</h3>
-      <div className="bx-subrisks">
-        {Object.entries(out.sub_risks).map(([k, v]) => (
-          <div key={k} className="bx-subrisk">
-            <span>{SUB_RISK_NAMES[k] ?? k}</span>
-            <div className="bx-bar"><div style={{ width: `${Math.min(100, v * 100)}%` }} /></div>
-            <strong>{pct(v, 0)}</strong>
+      {hasUncertainLabels(input.body) ? <UncertainRepoNote /> : null}
+
+      {tools.length > 0 ? (
+        <>
+          <h3 className="bx-sub">Risk per tool</h3>
+          <div className="bx-subrisks">
+            {tools.map((k) => <SubRisk key={k} name={SUB_RISK_NAMES[k] ?? k} value={out.sub_risks[k]} quality={quality?.[k]} />)}
           </div>
-        ))}
-      </div>
+        </>
+      ) : null}
 
       <h3 className="bx-sub">Why (top risk factors, from SHAP)</h3>
       {out.top_factors.length === 0 ? (
@@ -276,8 +328,14 @@ function DiagnosisResult({ input, d }: { input: Input; d: Diagnosis }) {
 
       {d.status === "misrouted" ? (
         <p className="bx-note">
-          <ArrowRight size={14} /> Handed back to the router: this looks like a <strong>{d.suggested_category}</strong> failure,
-          so that member's expert should take it.
+          <ArrowRight size={14} />
+          {d.suggested_category && d.suggested_category !== "unknown" ? (
+            <span>
+              Handed back to the router: this looks like a <strong>{d.suggested_category}</strong> failure, so that expert should take it.
+            </span>
+          ) : (
+            <span>Handed back to the router: the log does not show which kind of failure this is.</span>
+          )}
         </p>
       ) : null}
       {d.status === "error" ? <p className="bx-note warn">{d.error_message}</p> : null}
@@ -286,21 +344,7 @@ function DiagnosisResult({ input, d }: { input: Input; d: Diagnosis }) {
       {locations.length > 0 ? (
         <>
           <h3 className="bx-sub">Where</h3>
-          <table className="bx-table">
-            <thead>
-              <tr><th>File</th><th>Line</th><th>Error</th></tr>
-            </thead>
-            <tbody>
-              {locations.slice(0, 8).map((l, i) => (
-                <tr key={`${l.path}:${l.line}:${i}`}>
-                  <td><FileCode2 size={12} /> {l.path}</td>
-                  <td>{l.line ?? "?"}</td>
-                  <td>{l.code ?? ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {locations.length > 8 ? <p className="bx-muted">and {locations.length - 8} more</p> : null}
+          <LocationsTable locations={locations} />
         </>
       ) : null}
 
@@ -335,7 +379,10 @@ function DiagnosisResult({ input, d }: { input: Input; d: Diagnosis }) {
           </ul>
         </>
       ) : null}
-      <p className="bx-meta">Answered in {d.latency_ms} ms · same code as the diagnosis worker</p>
+      <p className="bx-meta">
+        Answered in {d.latency_ms} ms · same code as the diagnosis worker. To accept or correct a diagnosis, open the job under{" "}
+        <Link to="/failures">Failures</Link>.
+      </p>
     </section>
   );
 }
@@ -355,7 +402,8 @@ export default function BuildExpertPage() {
   const connect = useCallback(async () => {
     setApiState("checking");
     try {
-      const [m, ex] = await Promise.all([getModel(), getExamples()]);
+      // Without examples the page still works through file upload, so only /model decides "offline".
+      const [m, ex] = await Promise.all([getModel(), getExamples().catch((): Example[] => [])]);
       setModel(m);
       setExamples(ex);
       setApiState("connected");
@@ -419,7 +467,7 @@ export default function BuildExpertPage() {
       {apiState === "offline" ? (
         <div className="bx-note warn">
           <AlertTriangle size={15} /> Start the Build expert first, from the repo folder:
-          <code>uv run python demo-kit/run_api.py</code>
+          <code>{START_COMMAND}</code>
           then press the status button above.
         </div>
       ) : (
@@ -452,8 +500,8 @@ export default function BuildExpertPage() {
           apiState={apiState}
         />
         <div className="bx-results">
-          {error ? <p className="bx-note warn" role="alert"><AlertTriangle size={15} /> {error}</p> : null}
-          {mode === "predict" && risk ? <RiskResult input={risk.input} out={risk.out} /> : null}
+          {error ? <p className="bx-note warn" role="alert"><AlertTriangle size={15} /> <span>{error}</span></p> : null}
+          {mode === "predict" && risk ? <RiskResult input={risk.input} out={risk.out} model={model} /> : null}
           {mode === "diagnose" && diag ? <DiagnosisResult input={diag.input} d={diag.d} /> : null}
           {!result && !error ? (
             <section className="bx-panel bx-empty">

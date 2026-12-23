@@ -16,13 +16,31 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .serving import MAIN_TARGET, BuildPredictor
+from .serving import MAIN_TARGET, SUB_RISKS, BuildPredictor
 
 EXAMPLE_KINDS = ("commits", "failures")
 # A plain file name: letters, digits, "_", "." and "-", ending in .json. No separators, so no
 # path outside the examples folder can be named.
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.json$")
 METRICS = ("precision", "recall", "f1", "pr_auc", "roc_auc")
+
+
+def _sub_risk_quality(
+    sub_targets: dict[str, Any], predictor: BuildPredictor
+) -> dict[str, dict[str, Any]]:
+    """Per tool: is there a model, and how well did it rank the test commits?
+
+    The page needs this to say when a sub-risk should not be trusted.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name, key in SUB_RISKS.items():
+        test = sub_targets.get(name, {}).get("test", {})
+        out[key] = {
+            "trained": key in predictor.subs,
+            "pr_auc": test.get("pr_auc"),
+            "failures": test.get("positives"),
+        }
+    return out
 
 
 def model_summary(predictor: BuildPredictor | None) -> dict[str, Any]:
@@ -38,15 +56,15 @@ def model_summary(predictor: BuildPredictor | None) -> dict[str, Any]:
     path = predictor.bundle_dir / "metrics.json" if predictor.bundle_dir else None
     if path is None or not path.is_file():
         return out
-    target: dict[str, Any] = (
-        json.loads(path.read_text(encoding="utf-8")).get("targets", {}).get(MAIN_TARGET, {})
-    )
+    metrics: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    target: dict[str, Any] = metrics.get("targets", {}).get(MAIN_TARGET, {})
     test = target.get("model", {}).get("test", {}).get("at_f1", {})
     split = target.get("split", {}).get("test", {})
     if test:
         out["test"] = {k: test.get(k) for k in METRICS}
         out["test"]["commits"] = split.get("rows")
         out["test"]["failures"] = split.get("positives")
+    out["sub_risks"] = _sub_risk_quality(metrics.get("sub_targets", {}), predictor)
     baselines = [b for b in target.get("baselines", {}).values() if b.get("test")]
     if baselines:
         best = max(baselines, key=lambda b: b["test"].get("f1") or 0.0)

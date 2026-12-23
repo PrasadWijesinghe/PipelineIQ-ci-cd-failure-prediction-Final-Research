@@ -80,6 +80,8 @@ BUILD_MODEL_DIR=models/build/m1 uv run --env-file .env uvicorn build_expert.api:
 # 6b. See it in the dashboard: with step 6 running, in services/dashboard run `npm run dev`,
 #     open http://127.0.0.1:5173 and choose "Build Expert". Set BUILD_EXAMPLES_DIR to a folder
 #     with commits/*.json (CommitContext) and failures/*.json (RoutedFailure) to list examples.
+#     Docker Compose mounts models/build/$BUILD_MODEL_VERSION (default m6), data/datasets/build and
+#     $BUILD_EXAMPLES_PATH (default data/build-examples) read-only.
 
 # 7. Manual label check: a blind sheet for two people, then the agreement
 uv run build-label-check sample --dataset v1

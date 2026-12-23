@@ -244,6 +244,9 @@ from `features/descriptions.yaml`, phrased as a risk factor, never as a cause.
 **Dashboard page.** The Build Expert tab of `services/dashboard` (`src/build/`) shows a
 prediction with its threshold, sub-risks and risk factors, and a diagnosis with its locations,
 evidence and fix steps, from the expert's own API (`/predict`, `/diagnose`, `/model`, `/examples`).
+`/model` also gives each tool model's test PR-AUC, so the page can mark a weak tool score as not
+reliable, and the page warns on `nrwl/nx`, whose labels did not hold up in the manual check. The
+shared failure page shows the tool, files, lines and codes (`BuildDetailsPanel.tsx`).
 
 ## 8. Diagnosis
 
