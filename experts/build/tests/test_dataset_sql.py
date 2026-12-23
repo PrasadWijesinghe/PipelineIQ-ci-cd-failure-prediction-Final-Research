@@ -195,7 +195,7 @@ def test_sql_build_matches_memory_and_stores_labels(engine: Engine, tmp_path: Pa
             (500610, "bundler", False),
             (501010, "eslint", False),
         ]
-        assert rows[0].payload["rule_name"] == "build.build_step_tool_error.v1"
+        assert rows[0].payload["rule_name"] == "build.build_step_tool_error.v2"
 
     # A second build replaces the rule labels instead of adding duplicates, and keeps others.
     with Session(engine) as s, s.begin():
