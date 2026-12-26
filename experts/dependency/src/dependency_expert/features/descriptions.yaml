@@ -1,0 +1,109 @@
+# Group A: Manifest & Semver Diff (14)
+manifest_files_changed:
+  raises: "{value} package.json manifest file(s) modified in this commit"
+  lowers: "No package.json manifest changes detected"
+deps_added_count:
+  raises: "{value} new dependency package(s) added to package.json"
+  lowers: "No new dependencies introduced"
+deps_removed_count:
+  raises: "{value} dependency package(s) removed from package.json"
+  lowers: "Existing dependency set retained without removals"
+deps_updated_count:
+  raises: "{value} dependency version specifier(s) modified"
+  lowers: "Dependency version specifiers remained unchanged"
+major_version_bumps:
+  raises: "{value} major semver upgrade(s) may introduce breaking peer or API requirements"
+  lowers: "No major semver version jumps detected"
+minor_version_bumps:
+  raises: "{value} minor semver upgrade(s) modified the dependency tree"
+  lowers: "No minor semver bumps detected"
+patch_version_bumps:
+  raises: "{value} patch version update(s) applied"
+  lowers: "No patch version updates applied"
+wildcard_or_git_spec_added:
+  raises: "{value} unpinned wildcard, git, or workspace dependency specifier(s) added"
+  lowers: "All added dependencies use standard registry version ranges"
+peer_deps_changed_count:
+  raises: "{value} peerDependencies entry(s) changed, increasing ERESOLVE conflict risk"
+  lowers: "peerDependencies constraints remained stable"
+engines_field_changed:
+  raises: "package.json engines constraint changed, risking Node/npm version mismatch"
+  lowers: "package.json engines constraint unchanged"
+overrides_or_resolutions_changed:
+  raises: "Dependency overrides or resolutions block modified"
+  lowers: "No changes to dependency overrides or resolutions"
+lifecycle_scripts_changed:
+  raises: "Install lifecycle script (preinstall/install/postinstall/prepare) modified in package.json"
+  lowers: "Install lifecycle scripts unchanged"
+manifest_lines_added:
+  raises: "{value} line(s) added across package.json manifest files"
+  lowers: "Minimal additions to package.json"
+manifest_lines_deleted:
+  raises: "{value} line(s) removed across package.json manifest files"
+  lowers: "Minimal deletions in package.json"
+
+# Group B: Lockfile & Sync Consistency (6)
+lockfiles_changed_count:
+  raises: "{value} lockfile(s) updated, altering the resolved dependency graph"
+  lowers: "Lockfiles remained untouched"
+lockfile_lines_added:
+  raises: "{value} lockfile line(s) added in dependency resolution"
+  lowers: "Low lockfile churn"
+lockfile_lines_deleted:
+  raises: "{value} lockfile line(s) removed in dependency resolution"
+  lowers: "Low lockfile deletion churn"
+manifest_changed_without_lockfile:
+  raises: "package.json changed without updating a lockfile (high frozen-lockfile mismatch risk)"
+  lowers: "Manifest and lockfile changes are synchronized"
+lockfile_changed_without_manifest:
+  raises: "Lockfile regenerated without direct package.json edits"
+  lowers: "No standalone lockfile regeneration"
+multiple_lockfiles_present:
+  raises: "Multiple lockfiles modified in the same commit"
+  lowers: "At most one lockfile modified"
+
+# Group C: Runtime & CI Environment (9)
+node_version_count:
+  raises: "Workflow tests across {value} distinct Node.js versions"
+  lowers: "Single Node.js target version in CI"
+node_major_min:
+  raises: "Minimum CI Node.js major version is {value}"
+  lowers: "Baseline CI Node.js version is stable"
+node_major_max:
+  raises: "Maximum CI Node.js major version is {value}"
+  lowers: "Upper CI Node.js version is stable"
+node_major_spread:
+  raises: "CI Node.js matrix spans {value} major versions, increasing compatibility risk"
+  lowers: "Narrow or single Node.js major version range in CI"
+workflow_or_node_config_changed:
+  raises: "CI workflow or Node/package-manager config (.nvmrc/.npmrc) modified"
+  lowers: "CI workflow and Node runtime configuration unchanged"
+uses_frozen_lockfile_install:
+  raises: "CI enforces strict frozen-lockfile installation (npm ci / --frozen-lockfile)"
+  lowers: "CI does not enforce strict frozen-lockfile checks"
+has_windows_or_macos_runner:
+  raises: "CI runs on Windows or macOS runners where native addons frequently fail"
+  lowers: "CI runs solely on Linux runners"
+is_dependency_bot_branch:
+  raises: "Automated dependency update branch (Dependabot/Renovate)"
+  lowers: "Standard developer branch"
+is_pull_request:
+  raises: "Pull request merge context with updated dependency state"
+  lowers: "Direct branch push context"
+
+# Group D: Historical Dependency Risk (5)
+repo_dep_fail_rate_30d:
+  raises: "Repository 30-day dependency failure rate is elevated ({value})"
+  lowers: "Repository has a low 30-day dependency failure rate ({value})"
+repo_dep_fail_rate_90d:
+  raises: "Repository 90-day dependency failure rate is elevated ({value})"
+  lowers: "Repository has a low 90-day dependency failure rate ({value})"
+recent_dep_failure_streak:
+  raises: "Repository has {value} consecutive recent dependency failure(s)"
+  lowers: "No active dependency failure streak on this repository"
+hours_since_last_dep_failure:
+  raises: "Recent dependency failure occurred {value} hour(s) ago"
+  lowers: "Last recorded dependency failure was {value} hour(s) ago"
+touched_previously_failing_pkg:
+  raises: "Modified package was linked to a prior dependency failure in this repo"
+  lowers: "Modified packages have no prior recorded failure history"

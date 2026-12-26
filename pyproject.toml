@@ -136,3 +136,7 @@ markers = [
     "e2e: needs the Compose e2e stack (`make e2e`); skipped when the backend API is unreachable",
     "slow: takes a few seconds (builds a 50 MB log); deselect with -m 'not slow' for a quick run",
 ]
+
+[[tool.mypy.overrides]]
+module = ["shap", "shap.*"]
+ignore_missing_imports = true

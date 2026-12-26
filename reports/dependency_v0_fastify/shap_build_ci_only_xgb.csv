@@ -1,0 +1,16 @@
+feature,mean_abs_shap,share_pct,is_shortcut_candidate
+repo_dep_fail_rate_30d,4.7917123,62.871128,True
+repo_dep_fail_rate_90d,0.87276834,11.451425,True
+node_major_max,0.800597,10.504478,False
+node_version_count,0.6551558,8.596172,False
+has_windows_or_macos_runner,0.33361045,4.3772383,False
+node_major_spread,0.15511373,2.0352173,False
+node_major_min,0.01252521,0.16434085,False
+manifest_files_changed,0.0,0.0,False
+deps_added_count,0.0,0.0,False
+deps_removed_count,0.0,0.0,False
+overrides_or_resolutions_changed,0.0,0.0,False
+deps_updated_count,0.0,0.0,False
+major_version_bumps,0.0,0.0,False
+minor_version_bumps,0.0,0.0,False
+patch_version_bumps,0.0,0.0,False

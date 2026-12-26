@@ -1,0 +1,8 @@
+{
+  "dataset": "data\\datasets\\dependency\\v0_fastify\\rows.parquet",
+  "all_workflows_rows": 961,
+  "all_workflows_pos": 4,
+  "build_ci_only_rows": 495,
+  "build_ci_only_pos": 2,
+  "unique_repos": 1
+}
