@@ -113,6 +113,8 @@ services:
       EXPERT_PORT: "8102"
       BUILD_MODEL_DIR: "/models/build/${BUILD_MODEL_VERSION:-m6}"
       BUILD_EXAMPLES_DIR: /examples
+      BUILD_LLM: "${BUILD_LLM:-off}"
+      LLM_GATEWAY_URL: "${EXPERT_LLM_GATEWAY_URL-http://llm-gateway:8200}"
       DATA_DIR: /data
     volumes:
       - ./models:/models:ro
@@ -129,6 +131,9 @@ services:
       <<: *expert-env
       BACKEND_URL: "${EXPERT_BACKEND_URL-http://host.docker.internal:8000}"
       DATA_DIR: /data
+      # "on": the LLM gateway rewrites the diagnosis text; any gateway problem keeps the written one.
+      BUILD_LLM: "${BUILD_LLM:-off}"
+      LLM_GATEWAY_URL: "${EXPERT_LLM_GATEWAY_URL-http://llm-gateway:8200}"
     volumes:
       - ./data/logs:/data/logs:ro
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -215,6 +220,9 @@ services:
       LLM_API_KEY: "${LLM_API_KEY:-}"
       LLM_BASE_URL: "${LLM_BASE_URL:-}"
       LLM_MODEL: "${LLM_MODEL:-}"
+      # The Build expert may use another provider than the rest (empty = LLM_PROVIDER).
+      LLM_PROVIDER_BUILD: "${LLM_PROVIDER_BUILD:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
       LLM_CONFIG_FILE: /app/config/llm.yaml
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pipelineiq}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-pipelineiq}

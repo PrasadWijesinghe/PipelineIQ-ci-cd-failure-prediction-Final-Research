@@ -124,7 +124,7 @@ def _llm_answer(cites: list[str]) -> dict[str, Any]:
             "steps": ["Run pnpm run typecheck", "Fix src/api.ts"],
             "cites_case_ids": cites,
         },
-        "model": "mock-1",
+        "model": "gemini-3.5-flash-lite",
         "prompt_version": llm.PROMPT_VERSION,
         "cache_hit": False,
         "input_tokens": 10,
@@ -144,7 +144,7 @@ def test_llm_rewrite_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     sent = json.loads(route.calls.last.request.content)
     assert sent["expert"] == "build" and sent["prompt_version"] == llm.PROMPT_VERSION
     assert d.root_cause is not None and d.root_cause.startswith("The new strict option")
-    assert d.llm_model == "mock-1" and d.prompt_version == llm.PROMPT_VERSION
+    assert d.llm_model == "gemini-3.5-flash-lite" and d.prompt_version == llm.PROMPT_VERSION
     assert d.remediation is not None and d.remediation.cites_case_ids == ["acme/web@aaaa..bbbb"]
 
 
@@ -152,6 +152,7 @@ def test_llm_rewrite_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     "response",
     [
         httpx.Response(200, json=_llm_answer(["made-up-case"])),
+        httpx.Response(200, json={**_llm_answer([]), "model": "mock-1"}),
         httpx.Response(502, json={"error": "invalid_model_output"}),
         httpx.Response(200, json={"output": {"root_cause": "x"}}),
     ],

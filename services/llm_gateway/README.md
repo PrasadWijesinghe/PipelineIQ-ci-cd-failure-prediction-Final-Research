@@ -73,6 +73,18 @@ Provider failures and what the caller sees (all HTTP 502, error `provider_error`
 | no answer within 15 s | the provider timed out |
 | blank content twice | the provider returned blank content twice |
 
+## Gemini for one expert
+
+`LLM_PROVIDER_<EXPERT>` gives one expert its own provider; the others keep `LLM_PROVIDER`. For Gemini on the Build expert, put these in `.env` (never in git):
+
+```
+LLM_PROVIDER_BUILD=gemini
+GEMINI_API_KEY=<your key from Google AI Studio>
+BUILD_LLM=on
+```
+
+The model is `gemini-3.5-flash-lite` (`provider_models` in `config/llm.yaml`; `LLM_MODEL` applies only to the shared provider). It goes through Gemini's OpenAI-compatible endpoint in JSON mode, with the least thinking the model allows. `GET /health` then also shows `"provider_build": "gemini"`. Costs are logged at the paid price, also on the free tier. On the free tier Google may use the content to improve its products, so use it only for public repositories.
+
 ## How to run it
 
 As a container (profiles `experts` and `e2e`): `docker compose --profile experts up -d --build llm-gateway` serves it on `127.0.0.1:8200` with the mock provider, the `platform.llm_calls` log in the Compose Postgres, the Compose Redis as cache and `config/` mounted read-only. `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` come from `.env` (provider default `mock`, the rest empty). The Test worker is pointed at it by default. By hand, from the repository root:
@@ -115,6 +127,8 @@ Environment variables (`.env`, with placeholders in `.env.example`):
 |---|---|---|---|
 | `LLM_PROVIDER` | env | `mock` | Which provider answers: `mock` or `deepseek`. Any other value fails on the first `/complete` call |
 | `LLM_API_KEY` | env | empty | The key for `deepseek`. Required for it, never logged and never put in an error |
+| `LLM_PROVIDER_<EXPERT>` | env | unset: `LLM_PROVIDER` | Another provider for one expert, such as `LLM_PROVIDER_BUILD=gemini` |
+| `GEMINI_API_KEY` | env | empty | The key for `gemini`. Required for it, never logged and never put in an error |
 | `LLM_BASE_URL` | env | empty: `https://api.deepseek.com` | Address of an OpenAI-compatible endpoint for `deepseek` |
 | `LLM_MODEL` | env | empty: the provider's model from `provider_models` | Forces one model for every call. It must be listed under `models` in the config |
 | `LLM_CONFIG_FILE` | env | `config/llm.yaml` in the checkout | Path of the YAML config. Set it when the gateway runs outside a source checkout |
@@ -174,7 +188,7 @@ If the `test` expert's spend had already reached its cap, the same request with 
 ## Limitations and known issues
 
 **Provider and answers**
-- DeepSeek is the only real provider (D53). Its answers have not been rated for quality yet, and the diagnosis prompt has not been tried on it. No test calls the real API: the provider is tested with recorded-style fake responses only.
+- DeepSeek (D53) and Gemini are the real providers. Its answers have not been rated for quality yet, and the diagnosis prompt has not been tried on it. No test calls the real API: the provider is tested with recorded-style fake responses only.
 - Thinking is off, so the model does not reason before answering. Any `reasoning_content` DeepSeek sends is ignored.
 - The model name is the one in the config, even if DeepSeek renames or retires it. Check `api-docs.deepseek.com` if calls start failing with HTTP 400.
 - Provider failures (401, 402, 429, 5xx, timeout) are not retried and not logged to `platform.llm_calls`. A blank answer is retried once inside the provider, and the tokens of the blank try are counted. If the first try gave invalid output and the retry then fails at the provider, the first try's tokens are logged.

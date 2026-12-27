@@ -11,6 +11,7 @@ default_model: mock-1
 provider_models:
   mock: mock-1
   deepseek: deepseek-flash
+  gemini: gemini-3.5-flash-lite
 
 # USD per 1,000 tokens, by model name.
 models:
@@ -23,6 +24,10 @@ models:
   deepseek-v4-pro:
     input_per_1k_usd: 0.00132
     output_per_1k_usd: 0.00396
+  # Paid-tier price (0.30 and 2.50 per 1M tokens, thinking included); Gemini's free tier costs 0.
+  gemini-3.5-flash-lite:
+    input_per_1k_usd: 0.0003
+    output_per_1k_usd: 0.0025
 
 # How a real provider is called. DEFAULT: 15 s is below the Test expert's 20 s diagnosis timeout
 # (config/test_diagnosis.yaml), so the gateway answers with an error before the expert gives up;

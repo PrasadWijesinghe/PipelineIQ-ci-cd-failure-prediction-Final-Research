@@ -1,4 +1,7 @@
-"""Gateway settings from `config/llm.yaml` (env: LLM_CONFIG_FILE, LLM_PROVIDER, LLM_MODEL)."""
+"""Gateway settings from `config/llm.yaml` (env: LLM_CONFIG_FILE, LLM_PROVIDER, LLM_MODEL).
+
+`LLM_PROVIDER_<EXPERT>` (for example LLM_PROVIDER_BUILD) picks another provider for one expert.
+"""
 
 from __future__ import annotations
 
@@ -58,13 +61,19 @@ def provider_name() -> str:
     return os.environ.get("LLM_PROVIDER", "").strip() or "mock"
 
 
-def resolve_model(config: GatewayConfig, provider: str) -> str:
-    """Model for `provider`: LLM_MODEL, else `provider_models[provider]`, else `default_model`."""
-    model = (
-        os.environ.get("LLM_MODEL", "").strip()
-        or config.provider_models.get(provider)
-        or config.default_model
-    )
+def expert_provider_name(expert: str) -> str | None:
+    """The expert's own provider from LLM_PROVIDER_<EXPERT>, or None when it uses LLM_PROVIDER."""
+    return os.environ.get(f"LLM_PROVIDER_{expert.upper()}", "").strip() or None
+
+
+def resolve_model(config: GatewayConfig, provider: str, *, shared: bool = True) -> str:
+    """Model for `provider`: LLM_MODEL, else `provider_models[provider]`, else `default_model`.
+
+    `shared=False` (an expert's own provider) ignores LLM_MODEL, which names a model of the
+    provider in LLM_PROVIDER.
+    """
+    forced = os.environ.get("LLM_MODEL", "").strip() if shared else ""
+    model = forced or config.provider_models.get(provider) or config.default_model
     if model not in config.models:
         raise ValueError(f"model {model!r} has no price in config/llm.yaml `models`")
     return model

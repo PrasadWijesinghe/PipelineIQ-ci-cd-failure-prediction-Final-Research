@@ -1,9 +1,10 @@
 """Optional LLM rewrite of a Build diagnosis through the team's LLM gateway (services/llm_gateway).
 
-Off unless BUILD_LLM=on and LLM_GATEWAY_URL is set (the gateway only has a mock provider until
-the team picks one, decision O5). The model sees only sanitised text: the parsed error lines,
-the written root cause and steps, and the retrieved cases. It may cite only retrieved case ids;
-an answer that cites anything else, or any error, keeps the written diagnosis.
+Off unless BUILD_LLM=on and LLM_GATEWAY_URL is set. The gateway's LLM_PROVIDER_BUILD picks the
+provider for this expert; the mock provider's placeholder text is never used. The model sees only
+sanitised text: the parsed error lines, the written root cause and steps, and the retrieved cases.
+It may cite only retrieved case ids; an answer that cites anything else, or any error, keeps the
+written diagnosis.
 """
 
 from __future__ import annotations
@@ -103,6 +104,8 @@ def refine_with_llm(
         response = httpx.post(url, json=body, timeout=TIMEOUT_S)
         response.raise_for_status()
         data = response.json()
+        if str(data["model"]).startswith("mock"):
+            return None  # placeholder text, never shown to a developer (decision D51)
         out = data["output"]
         allowed = {c.case_id for c in cases}
         cites = [c for c in out["cites_case_ids"] if c in allowed]

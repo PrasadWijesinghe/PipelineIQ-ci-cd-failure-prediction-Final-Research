@@ -118,6 +118,14 @@ describe("Build expert page", () => {
     expect(screen.getByRole("link", { name: "Failures" })).toHaveAttribute("href", "#/failures");
   });
 
+  it("says when an AI model worded the diagnosis", async () => {
+    answers["/diagnose"] = { body: { ...diagnosis, llm_model: "gemini-x" } };
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: /After a failure/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Diagnose this failure" }));
+    expect(await screen.findByText(/worded by AI \(gemini-x\)/)).toBeInTheDocument();
+  });
+
   it("hands a misrouted job back with the category it belongs to", async () => {
     answers["/diagnose"] = { body: { ...diagnosis, status: "misrouted", suggested_category: "dependency", details: null, remediation: null } };
     await open();

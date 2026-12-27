@@ -380,6 +380,7 @@ function DiagnosisResult({ input, d }: { input: Input; d: Diagnosis }) {
         </>
       ) : null}
       <p className="bx-meta">
+        {d.llm_model ? `Cause and fix worded by AI (${d.llm_model}) from the facts in the log; check them. ` : ""}
         Answered in {d.latency_ms} ms · same code as the diagnosis worker. To accept or correct a diagnosis, open the job under{" "}
         <Link to="/failures">Failures</Link>.
       </p>
