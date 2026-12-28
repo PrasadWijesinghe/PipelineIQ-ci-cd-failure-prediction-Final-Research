@@ -148,6 +148,15 @@ def test_llm_rewrite_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     assert d.remediation is not None and d.remediation.cites_case_ids == ["acme/web@aaaa..bbbb"]
 
 
+def test_llm_rewrite_keeps_the_rules_note() -> None:
+    assert llm._keep_notes("It broke.", None) == "It broke."
+    assert llm._keep_notes("It broke.", "also saw: test") == "It broke. Note: also saw: test."
+    kept = "It broke; also saw: test."
+    assert llm._keep_notes(kept, "also saw: test") == kept
+    long = llm._keep_notes("x" * 1000, "also saw: test")
+    assert len(long) == 1000 and long.endswith("Note: also saw: test.")
+
+
 @pytest.mark.parametrize(
     "response",
     [
@@ -177,6 +186,23 @@ def test_unknown_tool_cites_the_scripts_own_message() -> None:
     assert len(texts) == 3 and texts[0].startswith("lint:framework-vocabulary: scope=")
     assert "1 new family/target-vocabulary line(s)" in texts[1]
     assert not any("ELIFECYCLE" in t or t.startswith(">") for t in texts)
+
+
+@pytest.mark.parametrize(
+    ("log", "step"),
+    [
+        ("$ oxfmt --check .\nsrc/a.ts (3ms)", "`npx oxfmt --write`"),
+        ("Format issues found in above 1 files.", "`npx oxfmt --write`"),
+        ("Checking formatting...\n[warn] Code style issues found in 2 files.", "prettier --write"),
+        ("$ biome format .", "`npx biome format --write`"),
+        ("$ prettier --check . && oxfmt --check .", "repo's own formatter"),
+        ("src/a.ts is not formatted", "repo's own formatter"),
+    ],
+)
+def test_format_step_names_the_formatter_in_the_log(log: str, step: str) -> None:
+    from build_expert.diagnose import _format_step
+
+    assert step in _format_step(log)
 
 
 def test_words_inside_paths_are_not_problems() -> None:

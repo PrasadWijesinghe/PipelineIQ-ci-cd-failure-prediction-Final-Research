@@ -22,7 +22,7 @@ from ..labels import LabelDecision
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "build-diagnose-v1"
+PROMPT_VERSION = "build-diagnose-v2"
 # DEFAULT: one diagnosis waits at most 30 s for the gateway.
 TIMEOUT_S = 30.0
 SYSTEM = (
@@ -72,8 +72,21 @@ def _user_message(
     }
     return (
         "Rewrite the draft diagnosis for this failed job so a developer can act on it. "
-        "Keep every fact; add nothing that is not in the facts.\n" + json.dumps(facts, indent=1)
+        "Keep every fact; add nothing that is not in the facts. "
+        "In the root cause, say what the error lines say went wrong, not only how many errors. "
+        "Start the steps with the one thing to change or check for these error lines, naming the "
+        "file, symbol or setting they name; if they state the fix, give it. If they do not show "
+        "the reason, say so instead of guessing. Then keep the draft steps that still help.\n"
+        + json.dumps(facts, indent=1)
     )
+
+
+def _keep_notes(cause: str, notes: str | None) -> str:
+    """The LLM's root cause with the label rules' note added back if the LLM left it out."""
+    if not notes or notes in cause:
+        return cause[:1000]
+    note = f" Note: {notes}."
+    return cause[: 1000 - len(note)].rstrip() + note
 
 
 def refine_with_llm(
@@ -115,7 +128,12 @@ def refine_with_llm(
         remediation = Remediation(
             summary=out["summary"][:500], steps=list(out["steps"]), cites_case_ids=cites
         )
-        return out["root_cause"][:1000], remediation, str(data["model"]), PROMPT_VERSION
+        return (
+            _keep_notes(out["root_cause"], decision.notes),
+            remediation,
+            str(data["model"]),
+            PROMPT_VERSION,
+        )
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         logger.warning(
             "llm refine failed; keeping the written diagnosis", extra={"error": str(exc)}
