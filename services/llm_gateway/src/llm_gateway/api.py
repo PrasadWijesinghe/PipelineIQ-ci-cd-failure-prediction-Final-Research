@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import logging
 import os
-from functools import lru_cache
+from functools import cache
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from redis import Redis
 from sqlalchemy import create_engine
 
+from shared.contracts import Expert
 from shared.db.session import get_database_url
 
-from .config import load_config, provider_name, resolve_model
+from .config import expert_provider_name, load_config, provider_name, resolve_model
 from .providers import get_provider
 from .service import CompleteRequest, CompleteResponse, Gateway, GatewayError
 from .stores import CacheStore, CallLog, InMemoryCache, InMemoryCallLog, RedisCache, SqlCallLog
@@ -21,9 +22,12 @@ from .stores import CacheStore, CallLog, InMemoryCache, InMemoryCallLog, RedisCa
 logger = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=1)
-def default_gateway() -> Gateway:
-    """Build the gateway from env: Redis cache and Postgres log when configured."""
+@cache
+def default_gateway(own_provider: str | None = None) -> Gateway:
+    """Build the gateway from env: Redis cache and Postgres log when configured.
+
+    `own_provider` is an expert's LLM_PROVIDER_<EXPERT>; None means the shared LLM_PROVIDER.
+    """
     redis_url = os.environ.get("REDIS_URL", "").strip()
     cache: CacheStore = RedisCache(Redis.from_url(redis_url)) if redis_url else InMemoryCache()
     call_log: CallLog
@@ -34,13 +38,13 @@ def default_gateway() -> Gateway:
         logger.warning("DATABASE_URL not set: llm_calls and spend are kept in memory only")
         call_log = InMemoryCallLog()
     config = load_config()
-    provider = provider_name()
+    provider = own_provider or provider_name()
     return Gateway(
         get_provider(provider, config.provider_request),
         config,
         cache,
         call_log,
-        model=resolve_model(config, provider),
+        model=resolve_model(config, provider, shared=own_provider is None),
     )
 
 
@@ -49,9 +53,9 @@ def create_app(gateway: Gateway | None = None) -> FastAPI:
     app = FastAPI(title="PipelineIQ LLM gateway")
     app.state.gateway = gateway
 
-    def current(request: Request) -> Gateway:
+    def current(request: Request, expert: str) -> Gateway:
         gw: Gateway | None = request.app.state.gateway
-        return gw if gw is not None else default_gateway()
+        return gw if gw is not None else default_gateway(expert_provider_name(expert))
 
     @app.exception_handler(GatewayError)
     async def _refusal(_request: Request, exc: GatewayError) -> JSONResponse:
@@ -60,12 +64,15 @@ def create_app(gateway: Gateway | None = None) -> FastAPI:
     @app.post("/complete")
     def post_complete(body: CompleteRequest, request: Request) -> CompleteResponse:
         """Validated JSON answer for the request (cached, capped, logged)."""
-        return current(request).complete(body)
+        return current(request, body.expert).complete(body)
 
     @app.get("/health")
     def get_health() -> dict[str, str]:
-        """Liveness plus the active provider."""
-        return {"status": "ok", "provider": provider_name()}
+        """Liveness plus the active provider, and each expert that has its own."""
+        own = {
+            f"provider_{e.value}": name for e in Expert if (name := expert_provider_name(e.value))
+        }
+        return {"status": "ok", "provider": provider_name(), **own}
 
     return app
 

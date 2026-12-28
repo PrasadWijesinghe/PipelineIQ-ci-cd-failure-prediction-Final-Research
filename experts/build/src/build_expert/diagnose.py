@@ -79,7 +79,7 @@ STEPS = {
         "Fix the listed rule violations, or use the linter's --fix option where it is safe.",
     ],
     "format": [
-        "Run the formatter in write mode (for example `npx prettier --write` on the listed files).",
+        "Run the repo's own formatter in write mode on the listed files.",
         "Commit the reformatted files.",
     ],
     "bundler": [
@@ -91,6 +91,23 @@ STEPS = {
         "Run the same command locally to reproduce it.",
     ],
 }
+
+# The formatter the log shows, and its write command. Formatters disagree on style, so one is
+# named only when the log shows exactly one of them.
+FORMATTERS = {
+    "npx oxfmt --write": re.compile(r"(?<![\w-])oxfmt(?![\w-])|^Format issues found in", re.M),
+    "npx prettier --write": re.compile(
+        r"(?<![\w-])prettier(?![\w-])|^(?:\[warn\] )?Code style issues", re.M
+    ),
+    "npx biome format --write": re.compile(r"(?<![\w-])biome(?![\w-])"),
+}
+
+
+def _format_step(log: str) -> str:
+    seen = [command for command, pattern in FORMATTERS.items() if pattern.search(log)]
+    if len(seen) != 1:
+        return STEPS["format"][0]
+    return f"Run the formatter in write mode (`{seen[0]}` on the listed files)."
 
 
 # DEFAULT: shared storage is DATA_DIR, else <checkout>/data (as for the collector and datasets).
@@ -245,10 +262,12 @@ def root_cause(decision: LabelDecision, step: str | None = None) -> str:
     return text[:1_000]
 
 
-def remediation(decision: LabelDecision, cases: list[RetrievedCase]) -> Remediation:
+def remediation(decision: LabelDecision, cases: list[RetrievedCase], log: str = "") -> Remediation:
     """Steps for the tool, plus what fixed the most similar past failures (cited)."""
     sub = decision.sub_label or "build_other"
     steps = list(STEPS.get(sub, STEPS["build_other"]))
+    if sub == "format":
+        steps[0] = _format_step(log)
     for c in cases:
         steps.append(f"A similar failure was fixed before ({c.case_id}): {c.fix_summary}")
     summary = f"Fix the {ERROR_NOUN.get(sub, 'build')} errors at the cited locations" + (
@@ -292,7 +311,7 @@ def diagnose(failure: RoutedFailure, kb: CaseSearch | None = None) -> Diagnosis:
         except Exception as exc:  # noqa: BLE001 - retrieval is optional; diagnose without it
             logger.warning("case retrieval failed", extra={"error": str(exc)})
     step = failure.failed_steps[0].name.removeprefix("Run ")
-    cause, fix = root_cause(decision, step), remediation(decision, cases)
+    cause, fix = root_cause(decision, step), remediation(decision, cases, text)
     llm_model = prompt_version = None
     refined = refine_with_llm(failure, decision, cause, fix, cases, evidence)
     if refined is not None:

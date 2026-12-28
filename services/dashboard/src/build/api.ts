@@ -43,6 +43,7 @@ export type Diagnosis = {
   evidence: { source: string; text: string; line: number | null; path: string | null }[];
   retrieved_cases: { case_id: string; similarity: number; summary: string; fix_summary: string }[];
   remediation: { summary: string; steps: string[] } | null;
+  llm_model?: string | null;
   details: { expert: string; tool?: string; locations?: BuildLocation[] } | null;
   latency_ms: number;
 };

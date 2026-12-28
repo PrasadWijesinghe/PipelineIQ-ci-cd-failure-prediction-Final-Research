@@ -1,4 +1,4 @@
-"""Provider interface, the mock provider and the DeepSeek provider (decision D53)."""
+"""Provider interface, the mock provider, DeepSeek (decision D53) and Gemini."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 import httpx
 
@@ -16,6 +16,8 @@ from .schema_gen import generate
 logger = logging.getLogger(__name__)
 
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+# Gemini's OpenAI-compatible endpoint (https://ai.google.dev/gemini-api/docs/openai).
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
 @dataclass(frozen=True)
@@ -62,18 +64,19 @@ class ProviderError(Exception):
         self.reason = reason
 
 
-# Reasons for the HTTP statuses DeepSeek documents. No response body is ever copied into them.
+# Reasons for the HTTP statuses the providers document. No response body is ever copied into them.
 _STATUS_REASONS = {
     400: "the provider rejected the request (HTTP 400)",
-    401: "the provider rejected the API key (HTTP 401); check LLM_API_KEY",
     402: "the provider account has insufficient balance (HTTP 402)",
     422: "the provider rejected the request parameters (HTTP 422)",
     429: "the provider is rate limiting requests (HTTP 429)",
 }
 
 
-def _status_reason(status: int) -> str:
+def _status_reason(status: int, key_env: str) -> str:
     """Safe one-line reason for a non-200 provider status."""
+    if status in (401, 403):
+        return f"the provider rejected the API key (HTTP {status}); check {key_env}"
     if status in _STATUS_REASONS:
         return _STATUS_REASONS[status]
     if status >= 500:
@@ -93,6 +96,11 @@ def _json_instruction(json_schema: dict[str, Any]) -> str:
 class DeepSeekProvider:
     """DeepSeek chat completions (OpenAI-compatible) in JSON mode, thinking off."""
 
+    name = "deepseek"
+    key_env = "LLM_API_KEY"
+    # DEFAULT: thinking off (latency and cost); any reasoning_content is ignored anyway.
+    extra_body: ClassVar[dict[str, Any]] = {"thinking": {"type": "disabled"}}
+
     def __init__(
         self,
         api_key: str,
@@ -101,25 +109,31 @@ class DeepSeekProvider:
         client: httpx.Client | None = None,
     ) -> None:
         if not api_key.strip():
-            raise ValueError("LLM_API_KEY is empty: set it in .env to use LLM_PROVIDER=deepseek")
+            raise ValueError(
+                f"{self.key_env} is empty: set it in .env to use the {self.name} provider"
+            )
         self._api_key = api_key.strip()
         self._url = base_url.strip().rstrip("/") + "/chat/completions"
         self._settings = settings or ProviderRequestSettings()
         self._client = client
 
     def __repr__(self) -> str:
-        return f"DeepSeekProvider(url={self._url!r})"  # never the key
+        return f"{type(self).__name__}(url={self._url!r})"  # never the key
+
+    def _messages(
+        self, messages: list[dict[str, str]], json_schema: dict[str, Any]
+    ) -> list[dict[str, str]]:
+        return [*messages, {"role": "system", "content": _json_instruction(json_schema)}]
 
     def complete(
         self, model: str, messages: list[dict[str, str]], json_schema: dict[str, Any]
     ) -> ProviderResult:
-        """Ask DeepSeek; blank content is retried once, then raises ProviderError."""
+        """Ask the provider; blank content is retried once, then raises ProviderError."""
         body: dict[str, Any] = {
             "model": model,
-            "messages": [*messages, {"role": "system", "content": _json_instruction(json_schema)}],
+            "messages": self._messages(messages, json_schema),
             "response_format": {"type": "json_object"},
-            # DEFAULT: thinking off (latency and cost); any reasoning_content is ignored anyway.
-            "thinking": {"type": "disabled"},
+            **self.extra_body,
             "max_tokens": self._settings.max_tokens,
             "stream": False,
         }
@@ -132,6 +146,9 @@ class DeepSeekProvider:
                 return ProviderResult(text, in_tokens, out_tokens)
             logger.warning("provider returned blank content", extra={"model": model})
         raise ProviderError("the provider returned blank content twice")
+
+    def _reason(self, status: int) -> str:
+        return _status_reason(status, self.key_env)
 
     def _post(self, body: dict[str, Any]) -> tuple[str, int, int]:
         """One HTTP call; returns (content, prompt_tokens, completion_tokens)."""
@@ -147,7 +164,7 @@ class DeepSeekProvider:
         except httpx.HTTPError as exc:
             raise ProviderError(f"the provider is unreachable ({type(exc).__name__})") from None
         if response.status_code != 200:
-            raise ProviderError(_status_reason(response.status_code))
+            raise ProviderError(self._reason(response.status_code))
         try:
             data = response.json()
             content = data["choices"][0]["message"].get("content")
@@ -161,8 +178,41 @@ class DeepSeekProvider:
             raise ProviderError("the provider reply was not understood") from None
 
 
+class GeminiProvider(DeepSeekProvider):
+    """Gemini through its OpenAI-compatible endpoint; the key comes from GEMINI_API_KEY."""
+
+    name = "gemini"
+    key_env = "GEMINI_API_KEY"
+    # DEFAULT: the least thinking Gemini 3 models allow (it cannot be switched off).
+    extra_body: ClassVar[dict[str, Any]] = {"reasoning_effort": "minimal"}
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str = GEMINI_BASE_URL,
+        settings: ProviderRequestSettings | None = None,
+        client: httpx.Client | None = None,
+    ) -> None:
+        super().__init__(api_key, base_url, settings, client)
+
+    def _reason(self, status: int) -> str:
+        # Gemini answers 400, not 401, to a wrong key.
+        if status == 400:
+            return "the provider rejected the request (HTTP 400); check GEMINI_API_KEY first"
+        return super()._reason(status)
+
+    def _messages(
+        self, messages: list[dict[str, str]], json_schema: dict[str, Any]
+    ) -> list[dict[str, str]]:
+        # DEFAULT: one system message, first: Gemini keeps system text apart from the chat.
+        system = [m["content"] for m in messages if m.get("role") == "system"]
+        system.append(_json_instruction(json_schema))
+        rest = [m for m in messages if m.get("role") != "system"]
+        return [{"role": "system", "content": "\n\n".join(system)}, *rest]
+
+
 def get_provider(name: str, settings: ProviderRequestSettings | None = None) -> Provider:
-    """Provider for LLM_PROVIDER: `mock` or `deepseek` (key from LLM_API_KEY)."""
+    """`mock`, `deepseek` (key from LLM_API_KEY) or `gemini` (key from GEMINI_API_KEY)."""
     if name == "mock":
         return MockProvider()
     if name == "deepseek":
@@ -171,4 +221,6 @@ def get_provider(name: str, settings: ProviderRequestSettings | None = None) -> 
             os.environ.get("LLM_BASE_URL", "").strip() or DEEPSEEK_BASE_URL,
             settings,
         )
-    raise ValueError(f"LLM provider {name!r} is not implemented; use LLM_PROVIDER=mock or deepseek")
+    if name == "gemini":
+        return GeminiProvider(os.environ.get("GEMINI_API_KEY", ""), settings=settings)
+    raise ValueError(f"LLM provider {name!r} is not implemented; use mock, deepseek or gemini")

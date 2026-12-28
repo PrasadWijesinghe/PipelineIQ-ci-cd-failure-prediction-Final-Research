@@ -44,3 +44,19 @@ def test_build_log_signals_alone_beat_a_neutral_step_name() -> None:
     for fixture in ("prettier_fail.log", "esbuild_fail.log", "eslint_max_warnings.log"):
         decision = decide(RULES, ["Run ./ci.sh"], (LOGS / fixture).read_text(encoding="utf-8"))
         assert decision.experts[:1] == [Expert.BUILD], fixture
+
+
+def test_oxfmt_failure_goes_to_build_despite_a_lockfile_install() -> None:
+    # The install step's "--frozen-lockfile" scores for Dependency; the failed step must win.
+    log = "##[group]Run pnpm install --frozen-lockfile\nFormat issues found in above 1 files."
+    decision = decide(RULES, ["Check formatting"], log)
+    assert decision.experts == [Expert.BUILD]
+
+
+def test_coloured_esbuild_error_reaches_build() -> None:
+    error = (
+        '\x1b[31m✘ \x1b[41;31m[\x1b[41;97mERROR\x1b[41;31m]\x1b[0m \x1b[1mCould not resolve "./x"'
+    )
+    assert decide(RULES, ["Run ./ci.sh"], error).experts == [Expert.BUILD]
+    # In a test step both experts look at it.
+    assert set(decide(RULES, ["Test cf exports"], error).experts) == {Expert.BUILD, Expert.TEST}
