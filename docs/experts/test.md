@@ -49,7 +49,7 @@ All computed only from data before `history_cutoff`, in `testing_expert/features
 |---|---|
 | Change size | files changed; lines added and removed; source / test / config split |
 | What changed in tests (tree-sitter on changed test files) | new async tests; unawaited promises; `setTimeout` and real timers; `Date.now()` / `new Date()`; `Math.random()`; unmocked network calls (`fetch`, `http`, `axios`); changed timeouts; `.only` / `.skip` added; shared mutable state at file level; missing cleanup in `after*` hooks |
-| Source–test link | source changed without test changes; number of test files importing changed modules |
+| Source–test link | source changed without test changes; number of test files importing changed modules (built as the `ig_` group, dataset v5 only, not served; see "Connected tests" in `experts/testing/README.md`) |
 | Test config | test config changed; timeout, workers, test environment changed |
 | Test dependencies | test framework, mocking or assertion library version changed; lockfile changed |
 | History | job fail rate over 7, 30 and 90 days; weighted flip rate (Gruber et al.); consecutive failures; recent re-runs; flakiness of the touched tests |

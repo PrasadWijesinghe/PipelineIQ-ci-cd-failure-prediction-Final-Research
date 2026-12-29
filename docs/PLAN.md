@@ -119,6 +119,19 @@ Design: `docs/experts/test.md`.
 - [x] **P4.21 Random non-matching failure control sample (Member 1).** Add a deterministic, bounded mode that selects failed runs not previously scanned/reviewed, fetches and sanitises their failed-job logs, and saves only runs with zero dependency-pattern matches as an unverified random control sample. Record all scanned repository/commit keys so future batches do not repeat work; never store raw logs or auto-label controls.
   *Accept:* tests cover deterministic bounded selection, exclusion of prior scan and reviewed histories, zero-pattern filtering, streamed oversized-log rejection before sanitisation, unavailable logs, sanitized candidate-only output, a 15-second/zero-retry control request policy, transport-error skip-and-continue, safe progress logs, and valid partial output after interruption or unexpected errors; document invocation and limitations; `make check` passes.
 
+### Connected tests (Member 3)
+
+Which test files depend on the changed files, found by following imports backwards. P4.22 to P4.25 need no collected data. Serving and model v7 wait for a "go" from the P4.25 check.
+
+- [x] **P4.22 Import map (Member 3).** New package `testing_expert/graph/`: read a public repo's files at a commit from a bare blobless clone, extract literal imports with tree-sitter (cached by blob hash), resolve them to repo files (relative paths, extensions, index files, tsconfig aliases, workspace packages), and walk backwards from changed files to test files with their distance. A `survey` command reports link share, tests reached, unresolved share, map availability and time per commit.
+  *Accept:* unit tests on small local git repos cover each import form, each resolution rule, cycles, renamed and deleted files, and unresolved imports; no repo code is ever executed; no network in tests; settings live in `config/test_graph.yaml`; the survey has been run on vite, TanStack/query and mongoose with results in `experts/testing/reports/`.
+- [x] **P4.23 Expert call budget (shared, API).** `services/api` must give `/predict` calls the caller's full budget instead of httpx's 5-second default.
+  *Accept:* a test with an expert slower than 5 seconds of read timeout proves the budget, not the default, decides; a slow expert still ends as `not_ready` with reason `timeout`.
+- [x] **P4.24 Connected-test features (Member 3).** Pure feature groups `ig_` (reach of the change), `igh_` (past file-level results of the reached tests) and `px_` (same folder or package, the simple rival), available to dataset v5 only.
+  *Accept:* datasets v1 to v4 and the served v4 model keep exactly their columns; a missing map gives missing values, never zeros; a leakage test proves results completed at or after the cutoff change nothing; every feature has a description.
+- [ ] **P4.25 Go or no-go check (Member 3).** *(Code written and tested on synthetic data; stays open until its SQL has run against a database.)* A command that compares failing commits with similar passing commits from the training period only, and reports whether `ig_` ranks failures better than the v4 score alone and better than `px_`, with commit-clustered intervals, per repo and per label rule.
+  *Accept:* tested on synthetic data with a planted signal (go), with none (no-go), and with a signal shared only by jobs of one commit (no-go); refuses rows from the test period; needs the database for a real run.
+
 ## Phase 4B — Build expert (Member 2)
 
 Design: `docs/experts/build.md`.

@@ -208,3 +208,57 @@ ht_touched_last_failed:
 ht_touched_failures_90d:
   template: "The changed test files failed {value} times in the last 90 days"
   missing: "The changed test files have no earlier results in this job"
+ig_map_missing:
+  template: "No import map is available for this commit (flag {value}: 1 = yes)"
+  missing: "Whether an import map is available for this commit is not recorded"
+ig_test_share:
+  template: "The change reaches {value:.0%} of the repository's test files through imports"
+  missing: "The share of test files the change reaches is unknown"
+ig_test_share_within_1:
+  template: "{value:.0%} of the repository's test files import a changed file directly"
+  missing: "The share of test files that import a changed file directly is unknown"
+ig_test_share_within_2:
+  template: "{value:.0%} of the repository's test files are within 2 import steps of the change"
+  missing: "The share of test files within 2 import steps of the change is unknown"
+ig_test_share_within_3:
+  template: "{value:.0%} of the repository's test files are within 3 import steps of the change"
+  missing: "The share of test files within 3 import steps of the change is unknown"
+ig_nearest_distance:
+  template: "Import steps from the changed files to the nearest unchanged test file: {value}"
+  missing: "No import distance to an unchanged test file is known for this change"
+ig_near_tests_log:
+  template: "{value} unchanged test files are only a few import steps from the changed files"
+  missing: "The import map is not available for this commit"
+ig_unresolved_share:
+  template: "{value:.0%} of the repository's internal imports could not be followed"
+  missing: "The share of imports that could not be followed is unknown"
+ig_global_file_changed:
+  template: "A lockfile, root configuration or test configuration file changed (flag {value}: 1 = yes)"
+  missing: "The import map is not available for this commit"
+ig_unlinked_share:
+  template: "{value:.0%} of the changed code files reach no test through imports"
+  missing: "The share of changed code files that reach no test is unknown"
+igh_max_fail_rate:
+  template: "A test file close to the change failed in {value:.0%} of its earlier runs"
+  missing: "No earlier results are known for the test files close to the change"
+igh_mean_fail_rate:
+  template: "The test files close to the change failed in {value:.0%} of their earlier runs on average"
+  missing: "No earlier results are known for the test files close to the change"
+igh_history_share:
+  template: "{value:.0%} of the test files close to the change have earlier results in this job"
+  missing: "No earlier results are known for the test files close to the change"
+igh_days_since_failure:
+  template: "A test file close to the change last failed {value:.1f} days ago"
+  missing: "No earlier failure is known for the test files close to the change"
+px_folder_tests_log:
+  template: "{value} unchanged test files are in the same folder as a changed file"
+  missing: "The repository's file list is not available for this commit"
+px_folder_test_share:
+  template: "{value:.0%} of the repository's test files are unchanged and in a changed file's folder"
+  missing: "The share of test files in a changed file's folder is unknown"
+px_package_tests_log:
+  template: "{value} unchanged test files are in the same package as a changed file"
+  missing: "The repository's file list is not available for this commit"
+px_package_test_share:
+  template: "{value:.0%} of the repository's test files are unchanged and in a changed file's package"
+  missing: "The share of test files in a changed file's package is unknown"

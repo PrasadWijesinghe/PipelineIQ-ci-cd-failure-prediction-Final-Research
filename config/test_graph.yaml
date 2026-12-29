@@ -1,0 +1,111 @@
+# Import map for connected tests (PLAN P4.22). Owner: Member 3.
+# Which test files depend on the changed files, found by following imports backwards.
+
+# Files whose imports are read.
+extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"]
+
+# Files whose `<script>` blocks are read (lang ts or js).
+component_extensions: [".svelte", ".vue"]
+
+# Folders (at any depth) whose files are not parsed and never counted as tests.
+# They can still be imported, so a changed fixture still reaches the tests that import it.
+ignored_folders: [node_modules, dist, coverage, fixtures, __fixtures__, vendor]
+
+# DEFAULT: the shared tag `test/**` only matches at the repo root, so a code file below any
+# folder with one of these names (packages/x/test/a.js) also counts as a test here.
+test_folders: [test, tests, __tests__, e2e]
+
+resolve:
+  # An entry that points into one of these folders, when it is not in Git, falls back to src/.
+  output_folders: [dist, lib, build]
+  source_folder: src
+  # DEFAULT: build-format subfolders that have no twin under src (dist/esm/a.js is src/a.ts).
+  format_folders: [esm, cjs, es, mjs, modern, legacy, module, commonjs, types]
+
+walk:
+  max_depth: 10               # DEFAULT: import steps from a changed file to a test
+  # DEFAULT: `import type` is erased before tests run, so it makes no runtime link. Type links
+  # (`import type`, `/// <reference path>`) always count on walks that end in a type test.
+  follow_type_imports: false
+  # DEFAULT: tests of types. The `test/types` lines are mongoose's tstyche tests (tstyche.json);
+  # only TypeScript, so that runtime tests in such a folder keep their setup files.
+  type_test_patterns:
+    - "**/*.test-d.*"
+    - "test/types/**/*.test.ts"
+    - "test/types/**/*.test.tsx"
+    - "test/types/**/*.test.mts"
+    - "test/types/**/*.test.cts"
+  # DEFAULT: file names whose literal `setupFiles`, `setupFilesAfterEnv` and `globalSetup` are
+  # read. package.json `jest`, jest*.config*.json and .mocharc JSON/YAML are read too.
+  runner_configs: ["vite*.config*.*", "vitest.workspace.*", "jest*.config*.*"]
+
+limits:
+  max_source_bytes: 1000000   # DEFAULT: larger files are not parsed (bundles, generated code)
+  max_parse_seconds: 5        # DEFAULT: per file; a slower one counts as unreadable
+  max_config_bytes: 1000000   # DEFAULT: larger package.json / tsconfig files are not read
+  max_config_files: 5000      # DEFAULT
+  max_files: 200000           # DEFAULT: a commit with more files is refused
+
+timeouts:                     # DEFAULT: seconds per git call
+  git_seconds: 120
+  fetch_seconds: 600
+  clone_seconds: 1800
+
+# Relative to the repo root; `data/` is gitignored.
+cache_dir: data/graph
+
+survey:
+  commits: 100                # DEFAULT: used when --commits is not given
+  scan_factor: 5              # DEFAULT: look at most at commits * scan_factor commits
+
+# Go or no-go check (PLAN P4.25, `python -m testing_expert.gate`). Fixed before the first run on
+# real data: changing a number after seeing a result makes that result meaningless.
+gate:
+  # DEFAULT: the dataset the v4 columns come from; its split boundaries are the project's own.
+  dataset: v4
+  seed: 20261029
+  matching:
+    max_failing_commits_per_repo: 200   # DEFAULT: random sample above this (one map per commit)
+    # DEFAULT: PR-AUC at a true failure rate of a few percent depends on the few passing commits
+    # that rank highest, so more controls than the usual 4 are worth their cost. In simulation 12
+    # instead of 6 found clearly more real gains. The cost is one import map per commit.
+    passing_per_failing: 12
+    max_days: 30                        # DEFAULT: largest time gap between a failing and a passing commit
+    # DEFAULT: largest ratio between their numbers of changed files (each number plus one).
+    max_files_ratio: 2.0
+  model:
+    folds: 6                            # DEFAULT: time-ordered blocks of the sampled commits
+    warmup_folds: 2                     # DEFAULT: the first blocks only train, they are not scored
+    regularisation_c: 0.1               # DEFAULT: strong ridge (small samples), same C meaning as scikit-learn
+    # DEFAULT: smallest weight of the v4 score, so a weak fold can never reverse its order.
+    min_v4_slope: 0.1
+  verdict:
+    min_failing_commits: 100            # DEFAULT: fewer scored failing commits is TOO LITTLE DATA
+    # DEFAULT: a repo (or a group inside a repo) with fewer has no usable PR-AUC and is left out.
+    min_failing_commits_per_repo: 5
+    min_failing_commits_per_group: 20   # DEFAULT: smaller groups are listed without numbers
+    # GO: against both the v4 score alone and v4 + px_, the whole interval of the ROC-AUC gain is
+    # above zero and the PR-AUC gain itself is positive. ROC-AUC decides because PR-AUC on this few
+    # failures is too noisy: it depends on the handful of commits that rank highest. Whether a new
+    # model ships is still judged on PR-AUC.
+    confidence: 0.95                    # two-sided interval
+    # NO-GO: against one of the two, the interval of the ROC-AUC gain ends below this value, so a
+    # useful gain is ruled out. Neither GO nor NO-GO is INCONCLUSIVE.
+    # DEFAULT: 0.01 is one more of 100 pairs (one failing, one passing commit) in the right order.
+    # Published gains of similar features were about 0.01 to 0.016, so an interval that ends below
+    # 0.01 rules out even the smallest of them. A higher value would call a real gain of the
+    # published size a NO-GO as soon as the sample is large.
+    min_useful_roc_gain: 0.01
+    bootstrap_draws: 2000               # DEFAULT
+    # The smallest gain this sample can find: an effect of growing size is planted in it, and the
+    # rule above is applied many times, until it says GO this often.
+    power: 0.80                         # DEFAULT
+    planted_effects: [0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3, 1.7, 2.3]  # DEFAULT: log-odds per standard deviation
+    planted_repeats: 40                 # DEFAULT: repeats per size
+    planted_bootstrap_draws: 200        # DEFAULT
+  fetch:                                # commits missing from the clone (pull requests, force pushes)
+    max_commits_per_repo: 3000          # DEFAULT: above the largest sample of one repo
+    commits_per_call: 100               # DEFAULT
+    # DEFAULT: one commit that GitHub no longer has fails a whole call, and the call then names it.
+    # So a full sample needs 30 calls plus one per lost commit; this is enough for 12% lost.
+    max_calls_per_repo: 400

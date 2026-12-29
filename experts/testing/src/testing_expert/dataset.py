@@ -27,6 +27,7 @@ import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from .features import compute_features_batch, feature_names
+from .features.connected import PREFIXES as V5_ADDED_PREFIXES
 from .features.loader import SERIES_KEY_SQL
 
 log = logging.getLogger(__name__)
@@ -51,6 +52,16 @@ V2_ADDED_PREFIXES = ("tw_", "h_os_")
 V4_ADDED_PREFIXES = ("ht_",)
 V4_FEATURE_GROUPS_ADDED = [
     "ht_*: per-test / per-file history from parsed test results (15 features; None = unknown)",
+]
+# v5 adds the connected-test groups (P4.24). No other version has these columns.
+V5_FEATURE_GROUPS_ADDED = [
+    "ig_*: reach of the change over the import map (10 features; ig_map_missing = 1 without a map)",
+    "igh_*: past file-level results of the reached tests close to the change (4 features)",
+    "px_*: test files in a changed file's folder or package (4 features)",
+]
+V5_CUTS = [
+    "no import map source yet (PLAN P4.24): the builder passes no mapping to the feature code, so "
+    "every ig_/igh_/px_ value is missing and ig_map_missing is 1",
 ]
 V4_CUTS = [
     "ht_ history reads testing.test_results from ALL parsed test-job logs (P4.2 full scope); "
@@ -103,8 +114,10 @@ order by w.created_at, j.job_id
 
 
 def dataset_feature_names(version: str) -> list[str]:
-    """Feature columns of a dataset version: v1 = the original 41, later = all current ones."""
+    """Feature columns of a dataset version: v1 = the original 41, only v5 = all current ones."""
     names = list(feature_names())
+    if version != "v5":
+        names = [n for n in names if not n.startswith(V5_ADDED_PREFIXES)]
     if version == "v1":
         return [n for n in names if not n.startswith(V2_ADDED_PREFIXES + V4_ADDED_PREFIXES)]
     if version in ("v2", "v3"):
@@ -250,6 +263,9 @@ def write_dataset(
                 "labels are rule labels from the v3 labeller and were not rewritten; the human "
                 "kappa round (P4.3) is still pending, so this dataset is not frozen"
             )
+        if version == "v5":
+            manifest["feature_groups_added"] += V5_FEATURE_GROUPS_ADDED
+            manifest["cuts"] = [*V4_CUTS, *V5_CUTS]
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
     return manifest
 

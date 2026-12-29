@@ -17,7 +17,7 @@ def source_test_link(files: Sequence[FileChange]) -> FeatureDict:
     """Flags for source without tests and tests-only commits, plus the test/source ratio."""
     source = sum(1 for f in files if "source" in f.tags)
     tests = sum(1 for f in files if "test" in f.tags)
-    # DEFAULT: v1 cut, no "test files importing changed modules" (needs tree-sitter / import graph).
+    # Test files that import changed files are counted by the `ig_` group (import_reach.py).
     return {
         "stl_source_without_tests": int(source > 0 and tests == 0),
         "stl_only_tests_changed": int(tests > 0 and source == 0),

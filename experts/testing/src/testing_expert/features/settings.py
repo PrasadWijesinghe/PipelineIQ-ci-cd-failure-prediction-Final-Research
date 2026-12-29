@@ -30,6 +30,10 @@ class FeatureSettings:
     frameworks: tuple[str, ...]
     test_libs: tuple[str, ...]
     config_tags: frozenset[str]
+    near_steps: int
+    history_steps: int
+    global_tags: frozenset[str]
+    root_config_tags: frozenset[str]
 
     @property
     def test_job_pattern(self) -> re.Pattern[str]:
@@ -55,6 +59,7 @@ def load_settings(path: Path | str | None = None) -> FeatureSettings:
     raw: dict[str, Any] = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
     try:
         hist, repo, deps = raw["history"], raw["repo"], raw["dependencies"]
+        connected = raw["connected"]
         return FeatureSettings(
             windows_days=tuple(int(d) for d in hist["windows_days"]),
             rerun_window_days=int(hist["rerun_window_days"]),
@@ -67,6 +72,10 @@ def load_settings(path: Path | str | None = None) -> FeatureSettings:
             frameworks=tuple(str(f) for f in repo["frameworks"]),
             test_libs=tuple(str(p) for p in deps["test_libs"]),
             config_tags=frozenset(str(t) for t in raw["config_tags"]),
+            near_steps=int(connected["near_steps"]),
+            history_steps=int(connected["history_steps"]),
+            global_tags=frozenset(str(t) for t in connected["global_tags"]),
+            root_config_tags=frozenset(str(t) for t in connected["root_config_tags"]),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"{file}: invalid feature settings: {exc!r}") from exc

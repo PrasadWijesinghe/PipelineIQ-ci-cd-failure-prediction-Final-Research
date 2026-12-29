@@ -3,13 +3,15 @@
 `compute_features` (one job, for serving) and `compute_features_batch` (many, for the dataset
 builder) run the same pure code in `build_row`; they differ only in how much history they load.
 History features use only data completed strictly before the run's `created_at` (history_cutoff).
+The connected-test groups (`ig_`, `igh_`, `px_`) also need a `ConnectedTests` per commit; without
+one they are missing values, and `ig_map_missing` is 1.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import psycopg
@@ -20,12 +22,16 @@ from . import (
     dependencies,
     history,
     history_tests,
+    import_reach,
+    proximity,
+    reach_history,
     repo,
     run_setup,
     source_test_link,
     test_changes,
 )
 from ._types import ChangedTestFile, FeatureDict, FileChange, JobTarget
+from .connected import ConnectedTests
 from .history import EMPTY_SERIES, SeriesIndex
 from .history_tests import EMPTY_TEST_HISTORY, TestHistory
 from .repo import EMPTY_DURATIONS, EMPTY_TIMELINE, DurationIndex, FrameworkTimeline
@@ -46,6 +52,9 @@ FEATURE_GROUPS = (
     "test_changes",
     "run_setup",
     "repo",
+    "import_reach",
+    "reach_history",
+    "proximity",
 )
 
 
@@ -63,6 +72,9 @@ def feature_names(settings: FeatureSettings | None = None) -> tuple[str, ...]:
         *run_setup.FEATURE_NAMES,
         *repo.FEATURE_NAMES,
         *history_tests.FEATURE_NAMES,
+        *import_reach.FEATURE_NAMES,
+        *reach_history.FEATURE_NAMES,
+        *proximity.FEATURE_NAMES,
     )
 
 
@@ -78,6 +90,7 @@ def build_row(
     test_change_row: FeatureDict | None = None,
     touched_test_files: Sequence[str] = (),
     test_history: TestHistory = EMPTY_TEST_HISTORY,
+    connected: ConnectedTests | None = None,
 ) -> FeatureDict:
     """Pure: combine every group for one job attempt. No I/O.
 
@@ -102,6 +115,9 @@ def build_row(
     row.update(repo.repo_features(durations, target.cutoff, framework, settings))
     touched = [f.path for f in test_files] if test_files else touched_test_files
     row.update(test_history.features(target.cutoff, touched, settings))
+    row.update(import_reach.reach_features(connected, files, settings))
+    row.update(reach_history.history_features(connected, test_history, target.cutoff, settings))
+    row.update(proximity.proximity_features(connected))
     return row
 
 
@@ -109,8 +125,15 @@ def compute_features_batch(
     conn: psycopg.Connection[Any],
     keys: Sequence[JobKey],
     settings: FeatureSettings | None = None,
+    connected: Mapping[tuple[int, str], ConnectedTests] | None = None,
+    ambiguous_paths: dict[JobKey, int] | None = None,
 ) -> dict[JobKey, FeatureDict]:
-    """Feature rows for many job attempts with a handful of set-based queries (dataset builder)."""
+    """Feature rows for many job attempts with a handful of set-based queries (dataset builder).
+
+    `connected` maps (repo_id, head_sha) to the commit's `ConnectedTests`; it adds no query, and
+    commits without an entry count as "no import map". For reporting, `ambiguous_paths` (when
+    given) receives, per job with an entry, the number of past result paths that fit several files.
+    """
     from . import loader
 
     s = settings or get_settings()
@@ -139,7 +162,12 @@ def compute_features_batch(
         sha_key = (t.repo_id, t.head_sha)
         if sha_key not in tw_cache:
             tw_cache[sha_key] = test_changes.what_changed_in_tests(test_files.get(sha_key, []))
-        out[(t.run_id, t.attempt, t.job_id)] = build_row(
+        key = (t.run_id, t.attempt, t.job_id)
+        commit = connected.get(sha_key) if connected else None
+        hist = test_hist.get(loader.series_key_of(t), EMPTY_TEST_HISTORY)
+        if commit is not None and ambiguous_paths is not None:
+            ambiguous_paths[key] = reach_history.ambiguous_result_paths(commit, hist, t.cutoff)
+        out[key] = build_row(
             t,
             files.get((t.repo_id, t.head_sha), []),
             series.get(loader.series_key_of(t), EMPTY_SERIES),
@@ -149,7 +177,8 @@ def compute_features_batch(
             os_series.get(loader.os_series_key_of(t), EMPTY_SERIES),
             test_change_row=tw_cache[sha_key],
             touched_test_files=[f.path for f in test_files.get(sha_key, [])],
-            test_history=test_hist.get(loader.series_key_of(t), EMPTY_TEST_HISTORY),
+            test_history=hist,
+            connected=commit,
         )
     logger.info(
         "features computed",

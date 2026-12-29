@@ -2,7 +2,7 @@
 
 **In one sentence:** the Test and App Behaviour expert. It predicts how likely a test job is to fail, using a trained LightGBM model, and explains failures in test runs. Its prediction works per test job, not per commit.
 
-**Status:** the expert is real end to end (P4.12): `/predict` serves the trained model v4 (`lightgbm-v4`), the worker triages, retrieves from the knowledge base and writes the diagnosis through the LLM gateway; the stub only answers when a bundle or the database is missing (see "Real and fallback" below). Log parsers, results extraction, features, labels, datasets and models are built. Models v5 and v6 are candidates, not served (v6 is not better than v4, see `reports/v6_vs_v4.md`). Reasons now come from SHAP-style contributions (P4.8). The diagnosis worker does real triage (genuine, flaky or unclear, P4.9), attaches up to 5 similar past cases from a knowledge base (P4.10) and writes the root cause and remediation through the LLM gateway, or from a template when no real model is available (P4.11; only the mock gateway provider exists so far) · **Owner:** Member 3 · **Plan tasks:** P2.1, P4.1 to P4.12
+**Status:** the expert is real end to end (P4.12): `/predict` serves the trained model v4 (`lightgbm-v4`), the worker triages, retrieves from the knowledge base and writes the diagnosis through the LLM gateway; the stub only answers when a bundle or the database is missing (see "Real and fallback" below). Log parsers, results extraction, features, labels, datasets and models are built. Models v5 and v6 are candidates, not served (v6 is not better than v4, see `reports/v6_vs_v4.md`). Reasons now come from SHAP-style contributions (P4.8). The diagnosis worker does real triage (genuine, flaky or unclear, P4.9), attaches up to 5 similar past cases from a knowledge base (P4.10) and writes the root cause and remediation through the LLM gateway, or from a template when no real model is available (P4.11; only the mock gateway provider exists so far) · **Owner:** Member 3 · **Plan tasks:** P2.1, P4.1 to P4.12, P4.22 to P4.25 (connected tests: built, not used by live predictions; see "Connected tests")
 
 > **Read this first.** The "What it does" and "How the test-job logic works" sections describe the original P2.1 stub. The stub still runs, but only as the fallback. The trained model is described in "Serving the trained model" and the sections after it.
 
@@ -574,6 +574,121 @@ Three changes on top of v4, each decided without looking at the test slice:
 **To ship it later** (if the team decides): move `models/testing_candidates/v6` to `models/testing/v6` and rebuild with `docker compose --profile experts up -d --build testing-api`. `serving.py` already reads `rule.json`, so nothing else changes. Tests: `tests/test_model_v6.py` (rule, operating points, ht decision, serving with a rule), `tests/test_features_db.py` (fast loader gives the same numbers as the full one).
 
 **`# DEFAULT:` choices in v6.** Rule buckets 1, 2, 3 to 9, 10 or more and a minimum of 50 rows per bucket (`model/rule.py`); max-F1 on calibration as the default threshold, "precision >= 0.30" and "top 5%" as the other operating points, a 20-row support floor for threshold choice (`model/compare_v6.py`); the ht_ include rule (higher any-fail PR-AUC on the calibration slice and on out-of-fold train blocks, both); leave-one-repo-out uses the main run's calibrators; the job-level loader's 90-day window (`features/loader.py`).
+
+## Connected tests (P4.22 to P4.25)
+
+**Status:** the code is written and tested on small made-up inputs. **Live predictions do not use it. No model has been trained with it. The go or no-go check has not been run on real data, and its SQL has not been run against a database.**
+
+### What it is for
+
+A commit changes some files. Some test files depend on those files. We call these the **connected tests**. The question is whether knowing about them helps to predict a failing test job. To answer it, the code builds an **import map**: a record of which file imports (loads) which other file. Following the map backwards from a changed file leads to the tests that depend on it.
+
+### How the map is built and followed
+
+```mermaid
+flowchart LR
+    G[Clone of a public repo] --> R[Read imports of each file]
+    R --> M[Match each import to a file]
+    C[Files the commit changed] --> W[Walk backwards to test files]
+    M --> W
+    W --> F[18 features]
+    H[Earlier test results] --> F
+```
+
+1. The code makes a **blobless bare clone** of a repo: the history without a working folder, where file contents are downloaded only when needed. Only repos listed in `config/repos/test.yaml` can be read. No repo code is ever run.
+2. **tree-sitter** (a library that reads source code into a tree without running it) finds the imports in JavaScript, TypeScript, Vue and Svelte files. Only paths written as plain text count. Each file's result is cached by its **blob id** (git's fingerprint of the content), so an unchanged file is read once.
+3. Each import is matched to a file of the repo: relative paths, missing extensions, index files, `tsconfig` aliases (short names for folders) and workspace packages (packages that live in the same repo). Setup files named by test runner configs are linked to the tests below that config's folder.
+4. The map is built at the commit's first parent. The commit's own changes are then applied on top.
+5. The **walk** goes from the changed files to the files that import them, step by step, up to 10 steps. A test file reached in 2 steps has **distance** 2. A changed test file has distance 0.
+
+### The three feature groups
+
+A **feature** is one number the model can read. There are 18 new ones.
+
+| Group | Count | What it says |
+|---|---|---|
+| `ig_` | 10 | How far the change reaches: share of tests reached (overall and within 1, 2 and 3 steps), distance to the nearest one, how many are close, share of imports that could not be followed, share of changed code files that reach no test, whether a file that affects all tests changed, and whether the map is missing |
+| `igh_` | 4 | Earlier results of the reached tests that are close (within 2 steps): highest and average failure rate, share of them with any history, days since the last failure. Same job only, and only results finished before the run started |
+| `px_` | 4 | The simple rival, with no import map: unchanged test files in a changed file's folder, and in its package |
+
+- Without a map the values are empty (unknown), never zero. The exception is `ig_map_missing`, which is then 1.
+- Mocha logs print no file names, so Mocha jobs get no `igh_` values.
+- These columns exist in **dataset v5** only. Datasets v1 to v4 and the served model keep their columns. Dataset v5 is not the "model v5" candidate above. The v5 dataset builder does not pass it a map yet, so all these values would be empty there.
+
+### Example (from `tests/test_graph_build.py`)
+
+A small repo has `src/math.ts`, which is imported by `src/sum.ts`, which is imported by the test `src/__tests__/sum.ts`. A second test, `test/other.test.js`, uses neither. A commit changes `src/math.ts`.
+
+1. The walk reaches `src/__tests__/sum.ts` at distance 2. It does not reach the second test.
+2. So `ig_test_share` is 0.5 (one of two tests), `ig_test_share_within_1` is 0 and `ig_nearest_distance` is 2.
+3. The rival sees it differently. No test is in the folder `src` itself, but both are in the same package, so `px_folder_test_share` is 0 and `px_package_test_share` is 1.
+
+(The test checks the distances. The feature values follow from the feature code.)
+
+### The survey command
+
+It measures how well the map works on recent commits of one repo. It needs network access to GitHub, not the database.
+
+```bash
+uv run python -m testing_expert.graph survey --repo vitejs/vite --commits 100 \
+  --json experts/testing/reports/graph_survey_vite.json
+```
+
+`reports/graph_survey.md` has the results for vite, TanStack/query and mongoose. All 100 commits of each could be mapped, and the median share of internal imports that could not be followed was 0.3% to 1.9%. At full depth the reach is very wide in vite and mongoose, which is why there are separate distance levels. The survey says nothing about predicting failures.
+
+### The go or no-go check
+
+It asks: do the `ig_` features rank failing commits above similar passing commits better than the served model's score (v4), **and** better than the v4 score plus `px_`?
+
+1. It reads only the training period of dataset v4. The later rows are dropped and refused.
+2. It counts each commit once. Each failing commit is matched with similar passing commits of the same repo and job.
+3. It builds the import map and the features for each sampled commit.
+4. It compares the rankings. **ROC-AUC** decides: of 100 pairs of one failing and one passing commit, how many are in the right order. **PR-AUC** (how clean the top of a ranking is) must improve too, but it is too noisy to decide on this few failures. Every score comes from a model trained on older commits only.
+5. It writes a report with a verdict for `ig_` and another for `ig_ + igh_`.
+
+| Verdict | Meaning |
+|---|---|
+| **GO** | Against both rivals, the whole 95% interval (the range of likely values) of the ROC-AUC gain is above zero, and PR-AUC improves |
+| **NO-GO** | A useful gain (0.01 ROC-AUC, one more of 100 pairs in the right order) is ruled out |
+| **INCONCLUSIVE** | The data cannot settle it. The report says how small a gain this sample could have found |
+| **TOO LITTLE DATA** | Fewer than 100 failing commits could be scored, so nothing is concluded |
+
+In simulation the check gave no false GO in 1,000 samples without a real signal. It found a ROC-AUC gain of about 0.05 with 300 failing commits, and about 0.03 with 800, in roughly 8 of 10 samples. **A smaller gain will usually end INCONCLUSIVE.**
+
+The report also warns "Not robust" when a verdict would change without one repo, without the label rule that is based on past failures, or when failing commits of one branch are counted as a group. Serving and a new model wait for a GO.
+
+**What the real run needs**
+
+- Postgres with the collected `raw` tables and this expert's `testing.labels` and `testing.test_results`, with `DATABASE_URL` in `.env`.
+- Dataset v4 in `data/datasets/testing/v4/`, matching its manifest (its list of file fingerprints).
+- Network access to GitHub and disk space for the clones and the cache (`data/graph/`).
+- Time: the survey took 1.5 to 3.4 seconds per new commit, and the check can sample up to 2,600 commits per repo. That is an estimated 1 to 2.5 hours per repo at the limit; the full run has not been timed.
+
+```bash
+uv run --env-file .env python -m testing_expert.gate
+```
+
+It writes `experts/testing/reports/connected_tests_gate.json` and `.md`. It refuses to overwrite them without `--force`; `--out` picks another path. The exit code is 0 for any verdict.
+
+The thresholds are fixed before the first real run, in the `gate:` section of `config/test_graph.yaml`. Changing one after seeing a result makes that result meaningless.
+
+### Limitations and known issues (connected tests)
+
+- **Not seen by the map:** files opened by something other than an import (browser pages, files read from disk, commands a test starts), import paths built while the code runs, bundler aliases, Jest's `moduleNameMapper`, and generated files that are not in git.
+- A shared setup file is linked to every test below its config's folder, even tests that do not use it. So full-depth reach can be too high.
+- The check looks at the last commit only (compared with its first parent), not at a whole pull request.
+- Labels come from rules. The human check of the labels is still pending.
+
+**`# DEFAULT:` choices** (all can be changed by the team):
+
+- **Features** (`config/test_features.yaml`): "close" means within 2 steps, both for counting near tests and for reading past results. A changed lockfile or test config anywhere, or a package manifest or build config at the repo root, counts as affecting all tests.
+- **Features** (code): changed test files are left out of counts, shares and distances. Shares divide by all test files. With nothing reached, the nearest distance is empty. "Folder" and "package" are separate numbers; a package is the nearest folder with a `package.json`. Past results come from the same job, with no time window. A test with its own results is judged on those, even if other printed paths could also mean it. `igh_history_share` is 0 (not empty) when the job has file history but none for these tests.
+- **What counts as a test or a link** (`config/test_graph.yaml`): a code file in any `test`, `tests`, `__tests__` or `e2e` folder is a test. Build folders such as `esm` or `cjs` are mapped back to `src`. The walk stops at 10 steps. `import type` links count only for tests of types (`*.test-d.*` and mongoose's `test/types`). Only Vite, Vitest workspace and Jest config names are read for setup files.
+- **Limits** (`config/test_graph.yaml`): files over 1,000,000 bytes are not read, a file may take 5 seconds to parse, at most 5,000 config files and 200,000 files per commit; git calls stop after 120 s, fetches after 600 s, clones after 1,800 s. The survey uses 100 commits and looks at up to 5 times as many.
+- **Limits** (code): at most 100 setup files per config; a `.mocharc` over 100,000 characters or with YAML merge keys is not read as YAML; an import path over 1,000 characters is ignored; `tsconfig` chains are followed 8 deep and tables read to 500 entries; our own YAML config is capped at 1,000,000 bytes.
+- **Matching imports** (code): setup paths start at the config's folder (`rootDir` is not read). When two packages share a name, the one nearest the root wins. `#name` imports come from the nearest `package.json`. `@/` and `~/` are treated as aliases inside the repo. A catch-all `*` alias proves nothing. Paths starting with `/` are not followed. A missing build output falls back to its source file, also for relative imports. An import with a computed path is only counted. Git runs without the user's git config, so it cannot use saved credentials.
+- **The check, settings** (`config/test_graph.yaml`): dataset v4; at most 200 failing commits per repo; 12 passing commits per failing one, of the same event type, at most 30 days apart and with at most twice the changed files; 6 time blocks, the first 2 used only for training; regularisation 0.1; smallest v4 weight 0.1; 100 failing commits for a verdict, 5 per repo, 20 per group; 2,000 bootstrap draws (repeated random resampling); smallest useful ROC-AUC gain 0.01; power 0.80, found by planting nine effect sizes 40 times each with 200 draws; fetching at most 3,000 missing commits per repo, 100 per call, in 400 calls.
+- **The check, rules** (code): a commit with an unclear failure, or a job that failed before any test ran, is never used as a passing commit. Matrix jobs (the same job run on several setups) are averaged. Genuine wins when they are labelled differently. A missing value counts as the repo's average. Equal v4 scores are ordered at random. Passing commits do not join branch groups. Each repo has its own random sequence. The v4 scores are uncalibrated (not adjusted to read as probabilities), because calibrating would need rows the check must not read.
 
 ## Limitations and known issues
 

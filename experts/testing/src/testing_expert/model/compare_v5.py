@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, roc_auc_score
 
+from ..features.connected import PREFIXES as CONNECTED_PREFIXES
 from .compare import bootstrap_diff
 from .compare_v4 import (
     CAL_FIT_SHARE,
@@ -69,7 +70,8 @@ CONFIGS = ("v4", "v5", "v5_job", "v5_touched")
 
 def config_columns(cols: list[str], name: str) -> list[str]:
     """Feature columns of one config (see the module docstring)."""
-    base = [c for c in cols if not c.startswith("ht_")]
+    # The connected-test groups of dataset v5 (P4.24) are in no config of this comparison.
+    base = [c for c in cols if not c.startswith(("ht_", *CONNECTED_PREFIXES))]
     ht = [c for c in cols if c.startswith("ht_")]
     if name == "v4":
         return base

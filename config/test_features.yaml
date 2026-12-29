@@ -50,6 +50,17 @@ dependencies:
     - "nyc"
     - "c8"
 
+# Connected-test features (ig_, igh_, px_; PLAN P4.24). Tags are those of config/file_tags.yaml.
+connected:
+  near_steps: 2                   # a test this many import steps away or fewer counts as close
+  # DEFAULT: igh_ reads the past results of tests this close only. At full depth the median commit
+  # reaches 0.80 of vite's and 0.68 of mongoose's unchanged tests (experts/testing/reports/
+  # graph_survey_*.json), so the past-failure numbers would collapse to the repo's average.
+  history_steps: 2
+  # DEFAULT: files that can change how every test runs, so the import map cannot show their reach.
+  global_tags: [lockfile, test_config]                              # at any depth
+  root_config_tags: [package_manifest, build_config, bundler_config]  # only at the repository root
+
 # File tags that count as "config" in the change-size split.
 config_tags:
   - test_config

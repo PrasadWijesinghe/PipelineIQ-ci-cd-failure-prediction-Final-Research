@@ -142,7 +142,10 @@ def test_dataset_feature_names_by_version_and_v2_manifest(tmp_path: Path) -> Non
 
     v1, v2 = dataset_feature_names("v1"), dataset_feature_names("v2")
     v4 = dataset_feature_names("v4")
-    assert v4 == list(feature_names()) and len(v4) == len(v2) + 15
+    # v5 alone adds the connected-test columns (P4.24)
+    assert dataset_feature_names("v5") == list(feature_names())
+    assert v4 == [n for n in feature_names() if not n.startswith(("ig_", "igh_", "px_"))]
+    assert len(v4) == len(v2) + 15
     assert dataset_feature_names("v3") == v2 and len(v2) == len(v1) + 27
     assert not any(n.startswith("ht_") for n in v2) and sum(n.startswith("ht_") for n in v4) == 15
     assert not any(n.startswith(("tw_", "h_os_")) for n in v1)

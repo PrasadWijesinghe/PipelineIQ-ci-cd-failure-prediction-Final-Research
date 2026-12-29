@@ -32,6 +32,7 @@ from shared.contracts.risk_output import RiskFactor
 
 from .features import describe
 from .features._types import ChangedTestFile, FeatureDict
+from .features.connected import LOG_COUNT_FEATURES
 from .model.data import CLASSES, Encoder
 from .model.models import SeparateBooster
 
@@ -105,6 +106,8 @@ def _for_template(value: str | float | int | bool) -> object:
 def reason_text(feature: str, value: object) -> str:
     """Plain-language reason for one feature value, never longer than the contract allows."""
     cleaned = clean_value(value)
+    if feature in LOG_COUNT_FEATURES and isinstance(cleaned, int | float):
+        cleaned = round(math.expm1(cleaned))  # stored as log(1 + count); show the count
     text = describe(feature, None if cleaned == UNKNOWN else _for_template(cleaned))
     if len(text) <= MAX_REASON_CHARS:
         return text
