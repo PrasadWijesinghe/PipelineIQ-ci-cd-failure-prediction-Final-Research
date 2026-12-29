@@ -20,7 +20,7 @@ The backend never changes user code and never blocks a push on its own. It only 
 2. The backend hashes the key and looks up the hash in the `platform` tables. An unknown or revoked key gets a 401.
 3. The backend builds the `CommitContext` from the payload. The author is the key owner's hashed identity, never a name sent in the payload.
 4. It saves the context.
-5. It calls all four experts at the same time. Each call gets the same budget (10 seconds by default) and a header `X-Deadline-Ms` that tells the expert how long it has.
+5. It calls all four experts at the same time. Each call gets the same budget (10 seconds by default) and a header `X-Deadline-Ms` that tells the expert how long it has. The budget is the only limit on waiting for an answer. Connecting has a shorter limit (2 seconds by default), so an expert that is not there is reported as `unreachable` quickly.
 6. Each answer is checked. It must be a list of risks, for this context, from this expert. Anything else counts as "not ready" with a reason.
 7. It saves the ready risks and returns all four experts' results, ready or not.
 
@@ -530,7 +530,7 @@ The test expects these results:
 | `ROUTER_RULES_PATH` | `.env` or environment | Unset: `config/router_rules.yaml` | Another rules file for the router. See the Router section |
 | `PREDICT_BUDGET_PRE_PUSH_MS` | `.env` | `10000` | Total time for one `/predict` (10 s). Also sent to experts as `X-Deadline-Ms` |
 | `PREDICT_BUDGET_PR_MS` | `.env` | `120000` | The total time for the experts on one replayed run (the replay CLI uses it). Also the budget for the experts on a push or pull request webhook |
-| `EXPERT_CALL_TIMEOUT_SECONDS` | `.env` | `2` | Timeout for `/health` probes and `/review` forwarding |
+| `EXPERT_CALL_TIMEOUT_SECONDS` | `.env` | `2` | Timeout for `/health` probes and `/review` forwarding. Also the limit for connecting to an expert on `/predict` (never longer than the budget) |
 | `EXPERT_DEPENDENCY_URL` | `.env` | `http://127.0.0.1:8101` | Where the Dependency expert listens |
 | `EXPERT_BUILD_URL` | `.env` | `http://127.0.0.1:8102` | Where the Build expert listens |
 | `EXPERT_TEST_URL` | `.env` | `http://127.0.0.1:8103` | Where the Test expert listens |
@@ -641,6 +641,7 @@ The test fails if the whole call takes 3 seconds or more, which shows the slow e
 | `app.py` line 126 (`/diagnoses`) | Unauthenticated, for internal workers | Same model as the LLM gateway. Revisit before any public deployment |
 | `config.py` line 10 | Local expert ports 8101 to 8104 | Ports from `docs/experts/README.md`. Compose overrides them with service names |
 | `config.py` line 42 | 2 s timeout for `/health` and `/review` forwarding | A dead expert must not hang these calls |
+| `experts.py` line 39 | The connect limit on `/predict` reuses the 2 s health and review timeout | A dead expert still fails fast, while a slow one gets the full budget |
 | `config.py` line 46 | One admin token for key management; empty means off (503) | Until GitHub sign-in exists. Never open by accident |
 | `auth.py` line 9 | Keys start with `piq_` | Makes a leaked key easy to spot in secret scanners |
 | `auth.py` line 21 | Unsalted SHA-256 for key hashes | Keys are 256-bit random values, not passwords. A plain hash allows a simple indexed lookup |

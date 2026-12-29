@@ -36,10 +36,13 @@ async def _predict_one(
     """Ask one expert; never raises, any failure becomes a 'not_ready' result."""
     started = time.monotonic()
     url = f"{settings.expert_urls[expert]}/predict"
+    # DEFAULT: connect limit reuses the health/review timeout, so a dead expert still fails fast.
+    connect_s = min(settings.expert_call_timeout_s, budget_ms / 1000)
     try:
         # The outer timeout is the real budget: a slow expert is cut off, not waited for.
         async with asyncio.timeout(budget_ms / 1000):
-            async with httpx.AsyncClient() as client:
+            # No read limit of its own: httpx's 5 s default would undercut the budget.
+            async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=connect_s)) as client:
                 response = await client.post(
                     url,
                     content=context.model_dump_json(),
@@ -48,7 +51,11 @@ async def _predict_one(
                         "X-Deadline-Ms": str(budget_ms),
                     },
                 )
-    except TimeoutError:
+    except httpx.ConnectTimeout:
+        # The connect limit is shorter than the budget: the expert is not there, not slow.
+        spent = time.monotonic() - started >= budget_ms / 1000
+        return _not_ready(expert, "timeout" if spent else "unreachable", started)
+    except (TimeoutError, httpx.TimeoutException):
         return _not_ready(expert, "timeout", started)
     except httpx.HTTPError:
         return _not_ready(expert, "unreachable", started)

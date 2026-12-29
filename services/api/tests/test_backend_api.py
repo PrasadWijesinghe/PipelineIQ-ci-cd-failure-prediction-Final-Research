@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -117,12 +118,50 @@ async def test_slow_expert_is_not_ready_and_others_still_answer(
     assert len(store.predictions) == 3  # only ready results are saved
 
 
+def _takes_six_seconds(request: httpx.Request) -> httpx.Response:
+    """A 6 s expert without the wait; respx enforces no timeouts, so apply the read one here."""
+    read = request.extensions["timeout"]["read"]
+    if read is not None and read < 6:
+        raise httpx.ReadTimeout("read timed out", request=request)
+    return httpx.Response(200, json=[risk_for(Expert.INFRA, json.loads(request.content))])
+
+
+async def test_expert_slower_than_httpx_default_is_waited_for_within_budget(
+    store: InMemoryStore, mock: respx.MockRouter
+) -> None:
+    mock_experts(mock, overrides={Expert.INFRA: _takes_six_seconds})
+    async with make_client(store, pre_push_budget_ms=10_000) as c:
+        r = await c.post("/predict", json=payload_json(), headers=issue_key(store))
+    infra = {x["expert"]: x for x in r.json()["results"]}["infra"]
+    assert infra["state"] == "ready", infra
+
+
+@pytest.mark.parametrize(("budget_ms", "connect"), [(10_000, 2.0), (300, 0.3)])
+async def test_predict_call_has_only_a_short_connect_timeout(
+    store: InMemoryStore, mock: respx.MockRouter, budget_ms: int, connect: float
+) -> None:
+    seen: list[httpx.Request] = []
+    mock_experts(mock, seen=seen)
+    async with make_client(store, pre_push_budget_ms=budget_ms) as c:
+        await c.post("/predict", json=payload_json(), headers=issue_key(store))
+    expected = {"connect": connect, "read": None, "write": None, "pool": None}
+    assert [req.extensions["timeout"] for req in seen] == [expected] * 4
+
+
 def _server_error(_req: httpx.Request) -> httpx.Response:
     return httpx.Response(500)
 
 
 def _not_a_list(_req: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"not": "a list"})
+
+
+def _timed_out(_req: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectTimeout("too slow")
+
+
+def _read_timed_out(_req: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("too slow")
 
 
 def _refused(_req: httpx.Request) -> httpx.Response:
@@ -135,6 +174,8 @@ def _refused(_req: httpx.Request) -> httpx.Response:
         (_server_error, "http_500"),
         (_not_a_list, "invalid_response"),
         (_refused, "unreachable"),
+        (_timed_out, "unreachable"),
+        (_read_timed_out, "timeout"),
     ],
 )
 async def test_failing_expert_is_not_ready(
@@ -148,6 +189,20 @@ async def test_failing_expert_is_not_ready(
     r = await client.post("/predict", json=payload_json(), headers=issue_key(store))
     build = next(x for x in r.json()["results"] if x["expert"] == "build")
     assert build["state"] == "not_ready" and build["reason"] == reason
+
+
+async def test_connect_timeout_after_the_budget_ran_out_is_a_timeout(
+    store: InMemoryStore, mock: respx.MockRouter
+) -> None:
+    def late(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.35)  # blocks the loop, so the budget cannot cancel before the error
+        return _timed_out(request)
+
+    mock_experts(mock, overrides={Expert.BUILD: late})
+    async with make_client(store, pre_push_budget_ms=300) as c:
+        r = await c.post("/predict", json=payload_json(), headers=issue_key(store))
+    build = next(x for x in r.json()["results"] if x["expert"] == "build")
+    assert build["reason"] == "timeout"
 
 
 async def test_expert_answering_for_another_context_is_rejected(
