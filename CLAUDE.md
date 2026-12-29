@@ -27,8 +27,9 @@ One `docs/PLAN.md` task at a time. When done, explain it in the component's `REA
 (plain language, see CONVENTIONS) and tick the task. If docs conflict, stop and ask.
 Mark any default you invent with `# DEFAULT:`. End each session with an entry in `docs/AI_LOG.md`.
 
-Commit messages: no `Co-Authored-By` trailer and no Claude session link. AI use is recorded in
-`docs/AI_LOG.md` instead.
+Commit messages: no `Co-Authored-By` trailer, no Claude session link, and no other mention of
+Claude or Claude Code (such as "Generated with Claude Code"). This applies to every commit Claude
+makes. AI use is recorded in `docs/AI_LOG.md` instead.
 
 ## Agents (`.claude/agents/`)
 
