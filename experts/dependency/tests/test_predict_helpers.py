@@ -17,7 +17,7 @@ def test_stub_probability_is_deterministic_and_bounded() -> None:
 
 
 def test_build_top_factors_below_threshold_returns_empty() -> None:
-    assert _build_top_factors({"changed_files": 5}, probability=0.4, threshold=0.5) == []
+    assert _build_top_factors(None, {"changed_files": 5}, probability=0.4, threshold=0.5) == []
 
 
 def test_build_top_factors_sorts_by_abs_and_caps_at_five() -> None:
@@ -31,13 +31,15 @@ def test_build_top_factors_sorts_by_abs_and_caps_at_five() -> None:
         "f7": -2,
         "f8": 4,
     }
-    factors = _build_top_factors(features, probability=0.8, threshold=0.5)
+    factors = _build_top_factors(None, features, probability=0.8, threshold=0.5)
     assert len(factors) == 5
     assert [f.feature for f in factors] == ["f2", "f6", "f8", "f3", "f7"]
 
 
 def test_build_top_factors_falls_back_when_no_active_numeric_features() -> None:
-    factors = _build_top_factors({"flag": False, "zero": 0}, probability=0.72, threshold=0.5)
+    factors = _build_top_factors(
+        None, {"flag": False, "zero": 0}, probability=0.72, threshold=0.5
+    )
     assert len(factors) == 1
     assert factors[0].feature == "model_probability"
     assert factors[0].value == 0.72

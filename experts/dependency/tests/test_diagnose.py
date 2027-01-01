@@ -1,58 +1,52 @@
+"""Tests for dependency_expert.diagnose (D7)."""
+
 from __future__ import annotations
 
-import json
-from pathlib import Path
+from uuid import uuid4
 
-from dependency_expert.config import EXPERT
-from dependency_expert.diagnose import (
-    STUB_CONFIDENCE,
-    STUB_REMEDIATION,
-    STUB_ROOT_CAUSE,
-    _evidence_text,
-    diagnose,
-)
+from dependency_expert.diagnose import diagnose
 
-from shared.contracts import Diagnosis, RoutedFailure
-
-FIXTURES = Path(__file__).parent / "fixtures"
+from shared.contracts import Expert, FailedStep, FailureCategory, RoutedFailure
 
 
-def _load_failure(**updates: object) -> RoutedFailure:
-    raw = json.loads((FIXTURES / "routed_failure.json").read_text(encoding="utf-8"))
-    raw.update(updates)
-    return RoutedFailure.model_validate(raw)
+def _make_failure(log_excerpt: str) -> RoutedFailure:
+    return RoutedFailure(
+        failure_id=uuid4(),
+        repo={"owner": "o", "name": "r"},
+        run_id=1,
+        run_attempt=1,
+        job_id=10,
+        job_name="build",
+        workflow_path=".github/workflows/ci.yml",
+        head_sha="a" * 40,
+        log_ref="logs/missing.txt",
+        log_excerpt=log_excerpt,
+        failed_steps=[FailedStep(name="install", number=1, conclusion="failure")],
+        predicted_category=Expert.DEPENDENCY,
+        routing_confidence=0.95,
+        sent_to=[Expert.DEPENDENCY],
+    )
 
 
-def test_evidence_text_uses_last_non_empty_line() -> None:
-    failure = _load_failure(log_excerpt="line 1\n\n  npm ERR! ERESOLVE  \n   \n")
-    assert _evidence_text(failure) == "npm ERR! ERESOLVE"
-
-
-def test_evidence_text_falls_back_to_failed_step_when_log_empty() -> None:
-    failure = _load_failure(log_excerpt="   \n\t\n")
-    expected = f"failed step: {failure.failed_steps[0].name}"
-    assert _evidence_text(failure) == expected
-
-
-def test_evidence_text_truncates_to_contract_limit() -> None:
-    failure = _load_failure(log_excerpt="x" * 1500)
-    assert len(_evidence_text(failure)) == 1000
-
-
-def test_diagnose_returns_valid_stub_diagnosis() -> None:
-    failure = _load_failure(log_excerpt="first\nfinal error line\n")
+def test_diagnose_peer_dependency_conflict_uses_template_fallback(monkeypatch) -> None:
+    monkeypatch.delenv("LLM_GATEWAY_URL", raising=False)
+    failure = _make_failure(
+        "npm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree"
+    )
     result = diagnose(failure)
 
-    assert isinstance(result, Diagnosis)
-    assert result.failure_id == failure.failure_id
-    assert result.expert == EXPERT
     assert result.status == "diagnosed"
-    assert result.root_cause == STUB_ROOT_CAUSE
-    assert result.confidence == STUB_CONFIDENCE
-    assert result.remediation is not None
-    assert result.remediation.summary == STUB_REMEDIATION
-    assert len(result.evidence) == 1
-    assert result.evidence[0].source == "log"
-    assert result.evidence[0].text == "final error line"
-    assert result.retrieved_cases == []
-    assert result.latency_ms >= 0
+    assert result.expert == Expert.DEPENDENCY
+    assert result.details.kind == "version_conflict"
+    assert result.confidence > 0.0
+    assert result.evidence
+    assert result.remediation.steps
+
+
+def test_diagnose_non_dependency_log_is_misrouted() -> None:
+    failure = _make_failure("pytest: 3 passed in 0.4s")
+    result = diagnose(failure)
+
+    assert result.status == "misrouted"
+    assert result.suggested_category == FailureCategory.BUILD
+    assert result.details.kind == "other"

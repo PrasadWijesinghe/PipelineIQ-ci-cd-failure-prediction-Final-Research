@@ -34,9 +34,9 @@ def test_job_returns_valid_diagnosis_when_no_backend(monkeypatch: pytest.MonkeyP
     assert diagnosis.expert == EXPERT
     assert diagnosis.status == "diagnosed"
     assert diagnosis.retrieved_cases == []
-    assert len(diagnosis.evidence) == 1
+    assert 1 <= len(diagnosis.evidence) <= 3
     assert diagnosis.evidence[0].source == "log"
-    assert diagnosis.evidence[0].text == "npm ERR! Found: react@18.2.0"
+    assert any("ERESOLVE" in ev.text for ev in diagnosis.evidence)
     assert diagnosis.details is not None
     assert diagnosis.details.expert == EXPERT.value == "dependency"
     assert isinstance(diagnosis.details, DependencyDetails)

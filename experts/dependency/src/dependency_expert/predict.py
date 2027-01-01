@@ -13,6 +13,7 @@ from shared.contracts import CommitContext, RiskFactor, RiskOutput
 from .config import EXPERT, MODEL_VERSION, model_bundle_path
 from .features.pre_execution import extract_pre_execution_features
 from .model.artifacts import ModelBundle, load_bundle
+from .model.explain import explain_single
 from .model.predict import predict_single
 
 logger = logging.getLogger(__name__)
@@ -56,13 +57,19 @@ def _extract_features(context: CommitContext, feature_names: tuple[str, ...]) ->
 
 
 def _build_top_factors(
+    bundle: ModelBundle,
     features: dict[str, Any],
     probability: float,
     threshold: float,
 ) -> list[RiskFactor]:
-    """Build RiskFactor entries when alerting (contract requires >= 1 on alert)."""
+    """Build SHAP RiskFactor entries when alerting (contract requires >= 1 on alert)."""
     if probability < threshold:
         return []
+
+    shap_factors = explain_single(bundle, features, top_k=5)
+    if shap_factors:
+        return shap_factors
+
     active = [
         (name, val)
         for name, val in features.items()
@@ -113,7 +120,7 @@ def predict(context: CommitContext, deadline_ms: int | None = None) -> list[Risk
         probability = float(result["probability"])
         threshold = float(result["threshold"])
         model_version = bundle.model_version
-        top_factors = _build_top_factors(features, probability, threshold)
+        top_factors = _build_top_factors(bundle, features, probability, threshold)
         logger.info(
             "model prediction",
             extra={
