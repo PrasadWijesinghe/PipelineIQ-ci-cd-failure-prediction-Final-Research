@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from dependency_expert.model.artifacts import build_bundle, save_bundle
 from dependency_expert.model.audit import compute_shap_importance
 from dependency_expert.model.evaluate import run_ablation_suite
 from dependency_expert.model.splits import (
@@ -142,6 +143,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Tree model to audit with SHAP.",
     )
     parser.add_argument("--skip-shap", action="store_true", help="Skip SHAP shortcut audit.")
+    parser.add_argument(
+        "--export-model",
+        default=None,
+        help="Optional path to save fitted ModelBundle (.joblib).",
+    )
+    parser.add_argument(
+        "--export-model-name",
+        default="xgb",
+        choices=["logreg", "rf", "xgb", "lgbm"],
+        help="Classifier to fit and export as ModelBundle.",
+    )
+    parser.add_argument(
+        "--export-subset",
+        default="build_ci_only",
+        choices=["all_workflows", "build_ci_only"],
+        help="Dataset subset to fit the exported model on.",
+    )
+    parser.add_argument(
+        "--model-version",
+        default="d5-v0",
+        help="Version tag stored in ModelBundle metadata.",
+    )
     return parser
 
 
@@ -199,6 +222,28 @@ def main(argv: list[str] | None = None) -> int:
         for subset_name, sub_df in subsets.items():
             if len(sub_df) >= 10:
                 _run_shap_audit(sub_df, args.shap_model, out_dir, subset_name)
+
+    if args.export_model:
+        export_df = subsets[args.export_subset]
+        y_full = export_df["y_dep"].to_numpy(dtype=int)
+        if len(set(y_full.tolist())) < 2:
+            print(f"[skip] export-model ({args.export_subset}): single-class labels")
+        else:
+            X_full = make_feature_matrix(export_df, ALL_FEATURES)
+            final_model = build_model(args.export_model_name, y_full)
+            final_model.fit(X_full, y_full)
+            bundle = build_bundle(
+                pipeline=final_model,
+                model_name=args.export_model_name,
+                model_version=args.model_version,
+                dataset_version=dataset_path.parent.name,
+                feature_names=ALL_FEATURES,
+                ablation="full_34",
+                threshold=args.threshold,
+                metrics={"n_rows": float(len(export_df)), "n_pos": float(y_full.sum())},
+            )
+            saved_path = save_bundle(bundle, args.export_model)
+            print(f"Exported ModelBundle -> {saved_path}")
 
     return 0
 

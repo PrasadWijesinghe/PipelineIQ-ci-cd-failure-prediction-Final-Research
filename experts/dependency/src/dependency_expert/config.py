@@ -19,7 +19,14 @@ def make_details(failure: RoutedFailure) -> ExpertDetails:
 # --------------------------------------------------------------------------------------------
 
 MODEL_VERSION = "stub"
+MODEL_BUNDLE_ENV = "DEPENDENCY_MODEL_PATH"
 QUEUE_NAME = f"diagnose:{EXPERT.value}"
+
+
+def model_bundle_path() -> str | None:
+    """Optional path to a serialized D5 ModelBundle (.joblib)."""
+    raw = os.environ.get(MODEL_BUNDLE_ENV, "").strip()
+    return raw or None
 
 
 def port() -> int:

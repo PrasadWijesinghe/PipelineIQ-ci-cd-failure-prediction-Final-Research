@@ -437,7 +437,7 @@ def extract_pre_execution_features(
         "uses_frozen_lockfile_install": uses_frozen_install,
         "has_windows_or_macos_runner": has_non_linux_runner,
         "is_dependency_bot_branch": int(bool(_DEP_BOT_BRANCH_RE.match(context.branch))),
-        "is_pull_request": int(context.event == "pull_request"),
+        "is_pull_request": int(context.event in {"pull_request", "pull_request_target"}),
         # Group D (None when history prior to history_cutoff is unavailable)
         "repo_dep_fail_rate_30d": (
             round(float(hist.dep_fail_rate_30d), 6) if hist.dep_fail_rate_30d is not None else None

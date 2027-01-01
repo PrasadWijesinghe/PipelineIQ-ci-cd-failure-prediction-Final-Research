@@ -59,6 +59,7 @@ class RunRow:
     head_branch: str | None = None
     actor_hash: str | None = None
     pr_numbers: tuple[int, ...] = ()
+    event: str = "replay"
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,7 @@ class SqlHistory:
             head_branch=r.head_branch,
             actor_hash=r.actor_hash,
             pr_numbers=tuple(r.pr_numbers or ()),
+            event=r.event or "replay",
         )
 
     def get_run(self, repo: str, run_id: int, attempt: int) -> RunRow | None:
@@ -306,15 +308,24 @@ def build_replay_context(
         WorkflowFile(p, text) for p in paths if (text := _snapshot_text(history, repo, sha, p))
     ]
 
+    pr_number = run.pr_numbers[0] if run.pr_numbers else None
+    event = (
+        "pull_request"
+        if run.event in {"pull_request", "pull_request_target"} and pr_number is not None
+        else run.event
+        if run.event in {"push", "pre_push"}
+        else "replay"
+    )
+
     return assemble_context(
         ContextInputs(
             repo=ref,
             head_sha=sha,
             base_sha=commit.parent_shas[0] if commit.parent_shas else None,
-            event="replay",
+            event=event,
             branch=run.head_branch,
             # DEFAULT: first PR number of the run
-            pr_number=run.pr_numbers[0] if run.pr_numbers else None,
+            pr_number=pr_number,
             author_hash=author_hash,
             committed_at=commit.committed_at,
             history_cutoff=cutoff,
